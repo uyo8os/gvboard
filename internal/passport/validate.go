@@ -42,3 +42,23 @@ func gmailAlias(email string) bool {
 	prefix, _, _ := strings.Cut(email, "@")
 	return strings.ContainsAny(prefix, ".+")
 }
+
+// checkQQRegistration 在邮箱格式校验后执行，只限制 qq.com 本域的注册邮箱。
+func (s *Service) checkQQRegistration(email string) error {
+	if !s.Settings.Bool("email_qq_numeric_only") {
+		return nil
+	}
+	prefix, domain, _ := strings.Cut(email, "@")
+	if !strings.EqualFold(domain, "qq.com") {
+		return nil
+	}
+	if prefix == "" {
+		return errQQNumericOnly
+	}
+	for _, c := range prefix {
+		if c < '0' || c > '9' {
+			return errQQNumericOnly
+		}
+	}
+	return nil
+}

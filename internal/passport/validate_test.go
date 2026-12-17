@@ -1,8 +1,11 @@
 package passport
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"gvboard/internal/setting"
 )
 
 func TestEmailFormat(t *testing.T) {
@@ -59,6 +62,35 @@ func TestGmailAlias(t *testing.T) {
 	for e, want := range cases {
 		if gmailAlias(e) != want {
 			t.Errorf("gmailAlias(%q) 应为 %v", e, want)
+		}
+	}
+}
+
+func TestQQNumericRegistration(t *testing.T) {
+	svc := &Service{Settings: setting.NewStatic(nil)}
+	if BuildSiteConfig(svc.Settings).Register.QQNumericOnly || svc.checkQQRegistration("alias@qq.com") != nil {
+		t.Fatal("QQ restriction must be off by default")
+	}
+	svc.Settings = setting.NewStatic(map[string]any{"email_qq_numeric_only": 1})
+	if !BuildSiteConfig(svc.Settings).Register.QQNumericOnly {
+		t.Fatal("registration setting missing")
+	}
+	for _, email := range []string{"0@qq.com", "000123@QQ.COM", "12345678901234567890@Qq.com", "alias@vip.qq.com", "alias@notqq.com", "alias@qq.com.example", "a+b@example.com"} {
+		if err := svc.checkQQRegistration(email); err != nil {
+			t.Errorf("%s: %v", email, err)
+		}
+	}
+	for _, email := range []string{"alias@qq.com", "123a@QQ.COM", "123.4@qq.com", "123+45@qQ.CoM", "123_4@qq.com", "123-4@qq.com"} {
+		ctx := context.Background()
+		_, err := svc.Register(ctx, RegisterInput{Email: email, Password: "password123"}, Client{})
+		wantErr(t, err, errQQNumericOnly)
+		for _, scene := range []string{"", SceneRegister} {
+			wantErr(t, svc.SendEmailCode(ctx, EmailCodeInput{Email: email, Scene: scene}, Client{}), errQQNumericOnly)
+		}
+	}
+	for _, email := range []string{"１２３@qq.com", "١٢٣@qq.com", "@qq.com", "12@34@qq.com"} {
+		if err := emailFormat(email, true); err == nil {
+			t.Errorf("invalid email accepted: %s", email)
 		}
 	}
 }

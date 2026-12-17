@@ -21,7 +21,7 @@ export interface UserConfig {
 export const cfg = ref<UserConfig>({
   api: '',
   site: { name: '', description: '', url: '', logo: '', terms_url: '', home: true },
-  register: { closed: false, email_code: false, invite_required: false, email_suffixes: [], captcha_provider: '', captcha_key: '' },
+  register: { closed: false, email_code: false, invite_required: false, email_suffixes: [], qq_numeric_only: false, captcha_provider: '', captcha_key: '' },
   theme: { id: 'default', config: {} },
 })
 

@@ -344,6 +344,7 @@ var defs = []Def{
 	{Key: "email_whitelist_enable", Type: TypeBool, Default: 0, Group: GroupSafe},
 	{Key: "email_whitelist_suffix", Type: TypeStrings, Default: defaultEmailWhitelistSuffix, Group: GroupSafe},
 	{Key: "email_gmail_limit_enable", Type: TypeBool, Default: 0, Group: GroupSafe},
+	{Key: "email_qq_numeric_only", Type: TypeBool, Default: 0, Group: GroupSafe},
 	{Key: "recaptcha_enable", Type: TypeBool, Default: 0, Group: GroupSafe},
 	{Key: "login_captcha_enable", Type: TypeBool, Default: 0, Group: GroupSafe},
 	{Key: "captcha_provider", Type: TypeString, Default: "google", Group: GroupSafe, Validate: oneOf("google", "turnstile", "local")},

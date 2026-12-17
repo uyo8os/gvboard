@@ -84,6 +84,7 @@ const m: Messages = {
     passwordMismatch: 'Mật khẩu không khớp',
     passwordTooShort: 'Mật khẩu tối thiểu 8 ký tự',
     emailInvalid: 'Vui lòng nhập email hợp lệ',
+    qqNumericOnly: 'Địa chỉ email này không được hỗ trợ',
     captchaRequired: 'Vui lòng hoàn tất xác minh',
     quickLogging: 'Đang đăng nhập…',
     quickLoginFailed: 'Liên kết đăng nhập không hợp lệ hoặc đã hết hạn',

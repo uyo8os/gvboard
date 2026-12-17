@@ -151,6 +151,10 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, cl Client) (*A
 		return nil, err
 	}
 
+	if err := s.checkQQRegistration(in.Email); err != nil {
+		return nil, err
+	}
+
 	ipLimit := s.Settings.Bool("register_limit_by_ip_enable")
 	ipKey := s.Cache.KeyOf(cache.KeyRegisterIPRateLimit, cl.IP)
 	expire := s.Settings.Int("register_limit_expire")
@@ -468,6 +472,13 @@ func (s *Service) SendEmailCode(ctx context.Context, in EmailCodeInput, cl Clien
 	}
 	if in.Scene != "" && in.Scene != SceneRegister && in.Scene != SceneReset {
 		return errInvalidParams
+	}
+
+	// 未指定场景的兼容请求也可用于注册，仅明确的找回密码请求豁免。
+	if in.Scene != SceneReset {
+		if err := s.checkQQRegistration(in.Email); err != nil {
+			return err
+		}
 	}
 
 	ipKey := s.Cache.KeyOf(cache.KeySendEmailCodeIPLimit, cl.IP)

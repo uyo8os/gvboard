@@ -82,6 +82,7 @@ export default {
     passwordMismatch: '两次输入的密码不一致',
     passwordTooShort: '密码至少 8 位',
     emailInvalid: '请输入正确的邮箱',
+    qqNumericOnly: '不支持这个邮箱',
     captchaRequired: '请完成人机验证',
     quickLogging: '正在登录…',
     quickLoginFailed: '登录链接无效或已过期',

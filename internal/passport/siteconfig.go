@@ -26,6 +26,7 @@ type RegisterInfo struct {
 	Closed         bool     `json:"closed"`
 	EmailCode      bool     `json:"email_code"`
 	InviteRequired bool     `json:"invite_required"`
+	QQNumericOnly  bool     `json:"qq_numeric_only"`
 	EmailSuffixes  []string `json:"email_suffixes"` // 为空表示不限制邮箱后缀
 	CaptchaInfo
 }
@@ -51,6 +52,7 @@ func BuildSiteConfig(s *setting.Service) SiteConfig {
 			Closed:         s.Bool("stop_register"),
 			EmailCode:      s.Bool("email_verify"),
 			InviteRequired: s.Bool("invite_force"),
+			QQNumericOnly:  s.Bool("email_qq_numeric_only"),
 			EmailSuffixes:  []string{},
 		},
 	}

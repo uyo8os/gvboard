@@ -7,7 +7,7 @@ import { http } from '../api'
 import { run, toast } from '../ui'
 
 // 发送邮箱验证码，成功后倒计时 60 秒
-const props = defineProps<{ email: string; scene: 'register' | 'reset'; captcha?: string; needCaptcha?: boolean }>()
+const props = defineProps<{ email: string; scene: 'register' | 'reset'; captcha?: string; needCaptcha?: boolean; disabled?: boolean }>()
 const emit = defineEmits<{ sent: [] }>()
 const { t } = useI18n()
 const left = ref(0)
@@ -15,6 +15,7 @@ const sending = ref(false)
 let timer = 0
 
 async function send() {
+  if (props.disabled) return
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(props.email.trim())) {
     toast('warning', t('auth.emailInvalid'))
     return
@@ -41,7 +42,7 @@ onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
-  <Button type="button" variant="outline" class="shrink-0" :disabled="left > 0 || sending" @click="send">
+  <Button type="button" variant="outline" class="shrink-0" :disabled="disabled || left > 0 || sending" @click="send">
     <Loader2Icon v-if="sending" class="animate-spin" />
     {{ left > 0 ? t('auth.resend', { n: left }) : t('auth.sendCode') }}
   </Button>

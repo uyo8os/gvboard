@@ -84,6 +84,7 @@ const m: Messages = {
     passwordMismatch: 'パスワードが一致しません',
     passwordTooShort: 'パスワードは 8 文字以上にしてください',
     emailInvalid: '正しいメールアドレスを入力してください',
+    qqNumericOnly: 'このメールアドレスは利用できません',
     captchaRequired: '認証を完了してください',
     quickLogging: 'ログイン中…',
     quickLoginFailed: 'ログインリンクが無効か期限切れです',

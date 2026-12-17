@@ -84,6 +84,7 @@ const m: Messages = {
     passwordMismatch: 'رمزهای عبور یکسان نیستند',
     passwordTooShort: 'رمز عبور باید حداقل ۸ کاراکتر باشد',
     emailInvalid: 'لطفاً یک ایمیل معتبر وارد کنید',
+    qqNumericOnly: 'این نشانی ایمیل پشتیبانی نمی‌شود',
     captchaRequired: 'لطفاً تأیید انسانی را کامل کنید',
     quickLogging: 'در حال ورود…',
     quickLoginFailed: 'لینک ورود نامعتبر است یا منقضی شده',

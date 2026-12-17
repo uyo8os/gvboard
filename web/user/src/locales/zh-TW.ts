@@ -84,6 +84,7 @@ const m: Messages = {
     passwordMismatch: '兩次輸入的密碼不一致',
     passwordTooShort: '密碼至少 8 位',
     emailInvalid: '請輸入正確的電子郵件',
+    qqNumericOnly: '不支援這個信箱',
     captchaRequired: '請完成人機驗證',
     quickLogging: '正在登入…',
     quickLoginFailed: '登入連結無效或已過期',

@@ -84,6 +84,7 @@ const m: Messages = {
     passwordMismatch: '비밀번호가 일치하지 않습니다',
     passwordTooShort: '비밀번호는 8자 이상이어야 합니다',
     emailInvalid: '올바른 이메일을 입력해 주세요',
+    qqNumericOnly: '지원하지 않는 이메일 주소입니다',
     captchaRequired: '보안 인증을 완료해 주세요',
     quickLogging: '로그인 중…',
     quickLoginFailed: '로그인 링크가 유효하지 않거나 만료되었습니다',

@@ -192,6 +192,7 @@ func (m *Module) guestConfig(c *gin.Context) {
 		"is_email_verify":        m.flag("email_verify"),
 		"is_invite_force":        m.flag("invite_force"),
 		"email_whitelist_suffix": suffix,
+		"email_qq_numeric_only":  m.flag("email_qq_numeric_only"),
 		"is_recaptcha":           m.flag("recaptcha_enable"),
 		"login_captcha_enable":   m.flag("login_captcha_enable"),
 		"recaptcha_site_key":     m.setting("recaptcha_site_key"),

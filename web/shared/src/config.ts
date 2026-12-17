@@ -21,6 +21,7 @@ export interface RegisterInfo extends CaptchaInfo {
   email_code: boolean
   invite_required: boolean
   email_suffixes: string[]
+  qq_numeric_only: boolean
 }
 
 export interface BaseConfig {

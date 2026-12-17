@@ -84,6 +84,7 @@ const m: Messages = {
     passwordMismatch: 'Passwords do not match',
     passwordTooShort: 'Password must be at least 8 characters',
     emailInvalid: 'Please enter a valid email',
+    qqNumericOnly: 'This email address is not supported',
     captchaRequired: 'Please complete the captcha',
     quickLogging: 'Logging in…',
     quickLoginFailed: 'The login link is invalid or has expired',

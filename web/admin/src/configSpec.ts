@@ -71,6 +71,7 @@ export const configGroups: ConfigGroup[] = [
     fields: [
       { key: 'email_verify', label: '邮箱验证', kind: 'switch', help: '开启后将会强制要求用户进行邮箱验证。' },
       { key: 'email_gmail_limit_enable', label: '禁止使用Gmail多别名', kind: 'switch', help: '开启后Gmail多别名将无法注册。' },
+      { key: 'email_qq_numeric_only', label: 'qq.com邮箱只允许纯数字', kind: 'switch', help: '开启后，使用 qq.com 注册时邮箱前缀只允许数字 0–9，例如 123456@qq.com。不影响已有账号登录和找回密码。' },
       { key: 'safe_mode_enable', label: '安全模式', kind: 'switch', help: '开启后除了站点URL以外的绑定本站点的域名访问都将会被403。' },
       {
         key: 'secure_path',

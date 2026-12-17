@@ -15,6 +15,7 @@ var (
 	errCaptcha         = httpx.BadRequest("Invalid code is incorrect")
 	errWhitelist       = httpx.BadRequest("Email suffix is not in the Whitelist")
 	errGmailAlias      = httpx.BadRequest("Gmail alias is not supported")
+	errQQNumericOnly   = httpx.BadRequest("This email address is not supported")
 	errRegisterClosed  = httpx.Forbidden("Registration has closed")
 	errInviteRequired  = httpx.BadRequest("You must use the invitation code to register")
 	errInviteInvalid   = httpx.BadRequest("Invalid invitation code")

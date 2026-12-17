@@ -32,6 +32,8 @@ const fromLink = ref(false)
 const suffixes = computed(() => reg.value.email_suffixes.map((s) => ({ label: `@${s}`, value: s })))
 const email = computed(() => (suffixes.value.length ? `${form.value.prefix.trim()}@${form.value.suffix}` : form.value.email.trim()))
 
+const invalidQQ = computed(() => reg.value.qq_numeric_only && /^.+@qq\.com$/i.test(email.value) && !/^[0-9]+@qq\.com$/i.test(email.value))
+
 onMounted(() => {
   if (reg.value.email_suffixes.length) form.value.suffix = reg.value.email_suffixes[0]
   const code = String(route.query.code || '')
@@ -43,6 +45,7 @@ onMounted(() => {
 })
 
 async function submit() {
+  if (invalidQQ.value) return toast('warning', t('auth.qqNumericOnly'))
   const f = form.value
   if (f.password.length < 8) return toast('warning', t('auth.passwordTooShort'))
   if (f.password !== f.confirm) return toast('warning', t('auth.passwordMismatch'))
@@ -78,15 +81,16 @@ async function submit() {
   <form v-else class="space-y-4" @submit.prevent="submit">
     <FormItem :label="t('auth.email')">
       <div v-if="suffixes.length" class="flex gap-2">
-        <Input v-model="form.prefix" class="h-10 flex-1" autocomplete="email" />
+        <Input v-model="form.prefix" :inputmode="reg.qq_numeric_only && form.suffix.toLowerCase() === 'qq.com' ? 'numeric' : 'email'" class="h-10 flex-1" autocomplete="email" />
         <SelectBox class="h-10! w-[48%]" :model-value="form.suffix" :options="suffixes" @update:model-value="(v) => (form.suffix = String(v))" />
       </div>
       <Input v-else v-model="form.email" type="email" autocomplete="email" class="h-10" />
+      <p v-if="invalidQQ" role="alert" class="text-sm text-destructive">{{ t('auth.qqNumericOnly') }}</p>
     </FormItem>
     <FormItem v-if="reg.email_code" :label="t('auth.emailCode')">
       <div class="flex gap-2">
         <Input v-model="form.email_code" maxlength="6" inputmode="numeric" autocomplete="one-time-code" class="h-10 flex-1" />
-        <EmailCodeButton class="h-10" :email="email" scene="register" :captcha="captcha" :need-captcha="!!reg.captcha_provider" @sent="captchaRef?.reset()" />
+        <EmailCodeButton class="h-10" :disabled="invalidQQ" :email="email" scene="register" :captcha="captcha" :need-captcha="!!reg.captcha_provider" @sent="captchaRef?.reset()" />
       </div>
     </FormItem>
     <FormItem :label="t('auth.password')">
