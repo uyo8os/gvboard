@@ -7,7 +7,7 @@ import { Input } from '@gv/shared/ui/input'
 import { Label } from '@gv/shared/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@gv/shared/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@gv/shared/ui/dialog'
-import { cfg, http, admin, setToken } from '@base/api'
+import { cfg, admin, setToken } from '@base/api'
 import { message, errText } from '@base/ui'
 import { colorMode } from '../theme'
 
@@ -40,7 +40,7 @@ async function submit() {
   }
   loading.value = true
   try {
-    const res = await http.post<{ token: string; is_admin: boolean }>('/auth/login', form)
+    const res = await admin.post<{ token: string; is_admin: boolean }>('/auth/login', form)
     if (!res.is_admin) {
       message.error('该账号不是管理员')
       return

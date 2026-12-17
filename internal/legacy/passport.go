@@ -78,7 +78,8 @@ func (m *Module) login(c *gin.Context) {
 		return
 	}
 	res, err := m.Passport.Login(c.Request.Context(), passport.LoginInput{
-		Email: in.str("email"), Password: in.str("password"),
+		Captcha: in.str("recaptcha_data"),
+		Email:   in.str("email"), Password: in.str("password"),
 	}, m.client(c))
 	m.respondAuth(c, res, err)
 }
@@ -192,6 +193,7 @@ func (m *Module) guestConfig(c *gin.Context) {
 		"is_invite_force":        m.flag("invite_force"),
 		"email_whitelist_suffix": suffix,
 		"is_recaptcha":           m.flag("recaptcha_enable"),
+		"login_captcha_enable":   m.flag("login_captcha_enable"),
 		"recaptcha_site_key":     m.setting("recaptcha_site_key"),
 		"app_description":        m.setting("app_description"),
 		"app_url":                m.setting("app_url"),

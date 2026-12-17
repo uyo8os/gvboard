@@ -28,13 +28,16 @@ async function boot() {
   // 分离部署时页面没有注入站点配置，从接口获取
   if (!raw.site) {
     try {
-      const site = await http.get<Pick<UserConfig, 'site' | 'register'>>('/site')
+      const site = await http.get<Pick<UserConfig, 'site' | 'register' | 'login'>>('/site')
+      cfg.value.login = site.login
       cfg.value.site = site.site
       cfg.value.register = site.register
     } catch {
       /* 接口不可用时使用默认值 */
     }
   }
+  // 兼容仅下发 captcha_key 的旧版本。
+  cfg.value.register.captcha_provider ??= cfg.value.register.captcha_key ? 'google' : ''
   if (cfg.value.site.name) document.title = cfg.value.site.name
   if (cfg.value.site.description) {
     let meta = document.querySelector('meta[name="description"]')

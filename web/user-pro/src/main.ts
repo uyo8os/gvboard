@@ -28,7 +28,8 @@ async function boot() {
   // 分离部署时页面没有注入站点配置，从接口获取
   if (!raw.site) {
     try {
-      const site = await http.get<Pick<UserConfig, 'site' | 'register'>>('/site')
+      const site = await http.get<Pick<UserConfig, 'site' | 'register' | 'login'>>('/site')
+      cfg.value.login = site.login
       cfg.value.site = site.site
       cfg.value.register = site.register
     } catch {

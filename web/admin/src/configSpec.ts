@@ -15,8 +15,9 @@ export interface ConfigField {
   /** 与 key 同行显示的第二个输入框（如 APP 版本号 + 下载地址） */
   key2?: string
   placeholder2?: string
-  /** 仅当该开关键为开启时显示 */
-  showIf?: string
+  /** 对应开关开启时显示，数组表示其中任一开启即可 */
+  showIf?: string | string[]
+  provider?: 'google' | 'turnstile'
 }
 
 export interface ConfigGroup {
@@ -29,6 +30,7 @@ export interface ConfigGroup {
 
 const sel = (...pairs: [string | number, string][]) => pairs.map(([value, label]) => ({ value, label }))
 const orderEvent = sel([0, '不执行任何动作'], [1, '重置用户流量'])
+const captchaSwitches = ['recaptcha_enable', 'login_captcha_enable']
 const lightDark = sel(['light', '亮'], ['dark', '暗'])
 
 export const configGroups: ConfigGroup[] = [
@@ -86,9 +88,15 @@ export const configGroups: ConfigGroup[] = [
         placeholder: '输入后缀域名后回车',
         showIf: 'email_whitelist_enable',
       },
-      { key: 'recaptcha_enable', label: '防机器人', kind: 'switch', help: '开启后将会使用Google reCAPTCHA防止机器人。' },
-      { key: 'recaptcha_key', label: '密钥', kind: 'password', help: '在Google reCAPTCHA申请的密钥。', placeholder: '请输入', showIf: 'recaptcha_enable' },
-      { key: 'recaptcha_site_key', label: '网站密钥', kind: 'text', help: '在Google reCAPTCHA申请的网站密钥。', placeholder: '请输入', showIf: 'recaptcha_enable' },
+      { key: 'recaptcha_enable', label: '防机器人', kind: 'switch', help: '注册和发送邮箱验证码时需要完成人机验证。' },
+      { key: 'login_captcha_enable', label: '登录防机器人', kind: 'switch', help: '仅用户端使用邮箱密码登录时需要验证，不影响管理端登录和快捷登录。' },
+      { key: 'captcha_provider', label: '验证方式', kind: 'select', showIf: captchaSwitches,
+        options: sel(['google', 'Google reCAPTCHA v2'], ['turnstile', 'Cloudflare Turnstile'], ['local', '本地图片验证码']),
+        help: '本地图片验证码无需密钥，5 分钟内有效，每张图片只能提交一次。' },
+      { key: 'recaptcha_site_key', label: 'Google 网站密钥', kind: 'text', placeholder: 'Site Key', showIf: captchaSwitches, provider: 'google' },
+      { key: 'recaptcha_key', label: 'Google 密钥', kind: 'password', placeholder: 'Secret Key', showIf: captchaSwitches, provider: 'google' },
+      { key: 'turnstile_site_key', label: 'Turnstile 网站密钥', kind: 'text', placeholder: 'Site Key', showIf: captchaSwitches, provider: 'turnstile' },
+      { key: 'turnstile_secret_key', label: 'Turnstile 密钥', kind: 'password', placeholder: 'Secret Key', showIf: captchaSwitches, provider: 'turnstile' },
       {
         key: 'register_limit_by_ip_enable',
         label: 'IP注册限制',

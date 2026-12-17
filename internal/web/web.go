@@ -142,6 +142,7 @@ func (m *Module) userIndex(c *gin.Context) {
 		"api":      m.api,
 		"site":     site.Site,
 		"register": site.Register,
+		"login":    site.Login,
 		"theme":    gin.H{"id": t.ID, "config": m.Themes.Config(t)},
 	})
 }

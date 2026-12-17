@@ -84,8 +84,49 @@ func (s *Service) Save(ctx context.Context, values map[string]any) error {
 		}
 		clean[k] = cv
 	}
+	if err := s.validateCaptcha(clean); err != nil {
+		return err
+	}
 	mirrorSMTP(clean)
 	return s.Settings.Set(ctx, clean)
+}
+
+// validateCaptcha 合并局部更新和已有配置，只校验当前启用的验证方式。
+func (s *Service) validateCaptcha(clean map[string]any) error {
+	keys := []string{"recaptcha_enable", "login_captcha_enable", "captcha_provider", "recaptcha_key", "recaptcha_site_key", "turnstile_site_key", "turnstile_secret_key"}
+	if !slices.ContainsFunc(keys, func(k string) bool { _, ok := clean[k]; return ok }) {
+		return nil
+	}
+	merged := make(map[string]any, len(keys))
+	for _, key := range keys {
+		value, ok := clean[key]
+		if !ok {
+			value = s.Settings.Get(key)
+		}
+		merged[key] = value
+	}
+	st := setting.NewStatic(merged)
+	if st.String("captcha_provider") == "" {
+		return httpx.Validation("请选择验证方式")
+	}
+	if !st.Bool("recaptcha_enable") && !st.Bool("login_captcha_enable") {
+		return nil
+	}
+	filled := func(k string) bool { return strings.TrimSpace(st.String(k)) != "" }
+	switch st.String("captcha_provider") {
+	case "google":
+		if !filled("recaptcha_key") || !filled("recaptcha_site_key") {
+			return httpx.Validation("请填写 Google reCAPTCHA 的网站密钥和密钥")
+		}
+	case "turnstile":
+		if !filled("turnstile_secret_key") || !filled("turnstile_site_key") {
+			return httpx.Validation("请填写 Cloudflare Turnstile 的网站密钥和密钥")
+		}
+	case "local":
+	default:
+		return httpx.Validation("请选择验证方式")
+	}
+	return nil
 }
 
 // mirrorSMTP 保存多个 SMTP 服务器时，把第一个同步到原项目的单个 SMTP 设置项，兼容层与旧管理端看到的仍是可用配置；

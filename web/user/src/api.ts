@@ -1,4 +1,4 @@
-import { createHttp, createStore, type SiteInfo, type RegisterInfo } from '@gv/shared'
+import { type CaptchaInfo, createHttp, createStore, type SiteInfo, type RegisterInfo } from '@gv/shared'
 import { ref } from 'vue'
 import { i18n } from './i18n'
 
@@ -11,6 +11,7 @@ export interface ThemeConfig {
 }
 
 export interface UserConfig {
+  login?: CaptchaInfo
   api: string
   site: SiteInfo
   register: RegisterInfo
@@ -20,7 +21,7 @@ export interface UserConfig {
 export const cfg = ref<UserConfig>({
   api: '',
   site: { name: '', description: '', url: '', logo: '', terms_url: '', home: true },
-  register: { closed: false, email_code: false, invite_required: false, email_suffixes: [], captcha_key: '' },
+  register: { closed: false, email_code: false, invite_required: false, email_suffixes: [], captcha_provider: '', captcha_key: '' },
   theme: { id: 'default', config: {} },
 })
 

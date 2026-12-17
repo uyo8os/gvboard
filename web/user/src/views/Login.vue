@@ -6,7 +6,8 @@ import { Loader2Icon } from '@lucide/vue'
 import { Button } from '@gv/shared/ui/button'
 import { Input } from '@gv/shared/ui/input'
 import { Label } from '@gv/shared/ui/label'
-import { http, setToken } from '../api'
+import Captcha from '../components/Captcha.vue'
+import { cfg, http, setToken } from '../api'
 import { errText, toast } from '../ui'
 import { clearSession } from '../store'
 import type { AuthResult } from '../types'
@@ -18,7 +19,9 @@ const router = useRouter()
 const email = ref('')
 const password = ref('')
 const loading = ref(false)
-const quick = ref(false)
+const quick = ref(Boolean(route.query.verify))
+const captcha = ref('')
+const captchaRef = ref<InstanceType<typeof Captcha> | null>(null)
 
 function target(): string {
   const r = String(route.query.redirect || '')
@@ -34,10 +37,13 @@ function done(r: AuthResult) {
 
 async function submit() {
   if (!email.value.trim() || !password.value) return
+  if (loading.value) return
+  if (cfg.value.login?.captcha_provider && !captcha.value) return toast('warning', t('auth.captchaRequired'))
   loading.value = true
   try {
-    done(await http.post<AuthResult>('/auth/login', { email: email.value.trim(), password: password.value }))
+    done(await http.post<AuthResult>('/auth/login', { email: email.value.trim(), password: password.value, captcha: captcha.value || undefined }))
   } catch (e) {
+    captchaRef.value?.reset()
     toast('error', errText(e))
   } finally {
     loading.value = false
@@ -78,6 +84,7 @@ onMounted(async () => {
         </div>
         <Input id="password" v-model="password" type="password" autocomplete="current-password" class="h-10" />
       </div>
+      <Captcha v-if="cfg.login?.captcha_provider" ref="captchaRef" v-model="captcha" :provider="cfg.login.captcha_provider" :site-key="cfg.login.captcha_key" />
       <Button type="submit" size="lg" class="w-full" :disabled="loading">
         <Loader2Icon v-if="loading" class="animate-spin" />{{ t('auth.login') }}
       </Button>

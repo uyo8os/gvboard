@@ -51,19 +51,24 @@ func (s *Service) RequireAdmin() gin.HandlerFunc {
 // AdminParam 管理端路由组中安全路径参数的名称，各模块必须使用相同名称（路由树要求同一位置的参数名一致）。
 const AdminParam = "secure"
 
-// AdminGroup 管理端原生 API 路由组 {api}/{secure_path}（决策 D20）。
-// 路径与当前设置的安全路径不一致、未设置安全路径、未登录或非管理员，一律返回统一 404。
-// securePath 每次请求时读取，修改设置后立即生效。
-// 认证通过后依次执行 AdminHooks（如操作审计）。
-func (s *Service) AdminGroup(api *gin.RouterGroup, securePath func() string) *gin.RouterGroup {
-	handlers := []gin.HandlerFunc{func(c *gin.Context) {
+// RequireAdminPath 每次请求核对最新安全路径。仅用于管理端入口，不能替代管理员鉴权。
+func RequireAdminPath(securePath func() string) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		want := securePath()
 		if want == "" || subtle.ConstantTimeCompare([]byte(c.Param(AdminParam)), []byte(want)) != 1 {
 			httpx.NotFound(c)
 			return
 		}
 		c.Next()
-	}, s.RequireAdmin()}
+	}
+}
+
+// AdminGroup 管理端原生 API 路由组 {api}/{secure_path}（决策 D20）。
+// 路径与当前设置的安全路径不一致、未设置安全路径、未登录或非管理员，一律返回统一 404。
+// securePath 每次请求时读取，修改设置后立即生效。
+// 认证通过后依次执行 AdminHooks（如操作审计）。
+func (s *Service) AdminGroup(api *gin.RouterGroup, securePath func() string) *gin.RouterGroup {
+	handlers := []gin.HandlerFunc{RequireAdminPath(securePath), s.RequireAdmin()}
 	return api.Group("/:"+AdminParam, append(handlers, s.AdminHooks...)...)
 }
 

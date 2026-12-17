@@ -34,13 +34,14 @@ type MailDispatcher interface {
 
 // Service 认证业务。
 type Service struct {
-	DB       *gorm.DB
-	Cache    *cache.Cache
-	Settings *setting.Service
-	Auth     *auth.Service
-	Mail     MailDispatcher
-	Captcha  captcha.Verifier
-	I18n     *i18n.Translator
+	DB        *gorm.DB
+	Cache     *cache.Cache
+	Settings  *setting.Service
+	Auth      *auth.Service
+	Mail      MailDispatcher
+	Captcha   captcha.Verifier
+	Turnstile captcha.Verifier
+	I18n      *i18n.Translator
 	// Hooks 插件事件（注册、登录），可为 nil。
 	Hooks hook.Hooks
 	Now   func() time.Time
@@ -98,16 +99,6 @@ func (s *Service) incr(ctx context.Context, key string, ttl time.Duration) error
 	pipe.Expire(ctx, key, ttl)
 	_, err := pipe.Exec(ctx)
 	return err
-}
-
-func (s *Service) checkCaptcha(ctx context.Context, response string) error {
-	if !s.Settings.Bool("recaptcha_enable") {
-		return nil
-	}
-	if !s.Captcha.Verify(ctx, s.Settings.String("recaptcha_key"), response) {
-		return errCaptcha
-	}
-	return nil
 }
 
 // checkEmailPolicy 邮箱后缀白名单与 Gmail 别名限制。
@@ -292,12 +283,18 @@ func (s *Service) useInviteCode(tx *gorm.DB, code string) (int64, bool, error) {
 
 // LoginInput 登录参数。
 type LoginInput struct {
+	Captcha  string `json:"captcha" form:"captcha"`
 	Email    string `json:"email" form:"email"`
 	Password string `json:"password" form:"password"`
 }
 
-// Login 密码登录。
+// Login 用户端密码登录（含兼容接口）。
 func (s *Service) Login(ctx context.Context, in LoginInput, cl Client) (*AuthResult, error) {
+	return s.passwordLogin(ctx, in, cl, false)
+}
+
+// adminOnly 由路由指定，绝不从请求参数读取。管理端只允许管理员账号取得凭证。
+func (s *Service) passwordLogin(ctx context.Context, in LoginInput, cl Client, adminOnly bool) (*AuthResult, error) {
 	if err := emailFormat(in.Email, false); err != nil {
 		return nil, err
 	}
@@ -306,6 +303,11 @@ func (s *Service) Login(ctx context.Context, in LoginInput, cl Client) (*AuthRes
 	}
 	if err := s.loginIPLimit(ctx, cl.IP); err != nil {
 		return nil, err
+	}
+	if !adminOnly && s.Settings.Bool("login_captcha_enable") {
+		if err := s.verifyCaptcha(ctx, in.Captcha); err != nil {
+			return nil, err
+		}
 	}
 	limit := s.Settings.Bool("password_limit_enable")
 	limitKey := s.Cache.KeyOf(cache.KeyPasswordErrorLimit, cacheEmail(in.Email))
@@ -323,7 +325,7 @@ func (s *Service) Login(ctx context.Context, in LoginInput, cl Client) (*AuthRes
 	if err != nil {
 		return nil, err
 	}
-	if u == nil {
+	if u == nil || (adminOnly && u.IsAdmin == 0) {
 		return nil, errLoginFailed
 	}
 	ok, err := util.CheckPassword(ctx, deref(u.PasswordAlgo), deref(u.PasswordSalt), in.Password, u.Password)

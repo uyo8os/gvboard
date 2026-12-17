@@ -80,7 +80,10 @@ function optionsOf(f: ConfigField) {
 }
 
 const on = (k: string) => Number(values.value[k]) === 1
-const visible = (g: ConfigGroup) => g.fields.filter((f) => !f.showIf || on(f.showIf))
+const visible = (g: ConfigGroup) => g.fields.filter(({ showIf, provider }) => {
+  if (provider && provider !== str('captcha_provider')) return false
+  return !showIf || (Array.isArray(showIf) ? showIf.some(on) : on(showIf))
+})
 const keysOf = (g: ConfigGroup) => g.fields.flatMap((f) => (f.key2 ? [f.key, f.key2] : [f.key]))
 const same = (a: Value, b: Value) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 

@@ -11,12 +11,16 @@ export interface SiteInfo {
   home?: boolean
 }
 
-export interface RegisterInfo {
+export interface CaptchaInfo {
+  captcha_provider: '' | 'google' | 'turnstile' | 'local'
+  captcha_key: string
+}
+
+export interface RegisterInfo extends CaptchaInfo {
   closed: boolean
   email_code: boolean
   invite_required: boolean
   email_suffixes: string[]
-  captcha_key: string
 }
 
 export interface BaseConfig {

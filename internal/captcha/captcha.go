@@ -1,4 +1,4 @@
-// Package captcha 人机验证，对应原项目使用的 google/recaptcha。
+// Package captcha 人机验证，支持 Google reCAPTCHA、Cloudflare Turnstile 和本地图片。
 package captcha
 
 import (
@@ -28,6 +28,11 @@ type ReCaptcha struct {
 // NewReCaptcha 创建校验器，请求超时 10 秒。
 func NewReCaptcha() *ReCaptcha {
 	return &ReCaptcha{Endpoint: DefaultEndpoint, Client: &http.Client{Timeout: 10 * time.Second}}
+}
+
+// NewTurnstile uses Cloudflare Siteverify, which accepts the same form fields.
+func NewTurnstile() *ReCaptcha {
+	return &ReCaptcha{Endpoint: "https://challenges.cloudflare.com/turnstile/v0/siteverify", Client: &http.Client{Timeout: 10 * time.Second}}
 }
 
 // Verify 网络错误、响应异常一律视为校验失败（与原项目一致）。

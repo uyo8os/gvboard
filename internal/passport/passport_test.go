@@ -571,6 +571,33 @@ func testHTTP(t *testing.T, e *env) {
 		t.Fatalf("登录失败: %d %s", w.Code, w.Body)
 	}
 
+	// 登录验证只作用于用户端；管理端入口在签发会话前检查管理员身份。
+	const secure = "testAdminPath1234567"
+	const adminPath = "/api/t1/" + secure + "/auth/login"
+	const creds = `{"email":"h@x.com","password":"password123"}`
+	e.set(t, map[string]any{"secure_path": secure, "login_captcha_enable": 1, "captcha_provider": "local"})
+	if w := do(all, "POST", "/api/t1/wrong/auth/login", creds, nil); w.Code != 404 {
+		t.Fatalf("错误管理路径应返回 404: %d", w.Code)
+	}
+	if w := do(all, "POST", adminPath, creds, nil); w.Code != 400 || strings.Contains(w.Body.String(), "token") {
+		t.Fatalf("管理端拒绝普通用户: %d", w.Code)
+	}
+	if err := e.db.Model(&model.User{}).Where("email = ?", "h@x.com").Update("is_admin", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if w := do(all, "POST", "/api/t1/auth/login", creds, nil); w.Code != 400 {
+		t.Fatalf("用户端缺少验证码: %d", w.Code)
+	}
+	w = do(api, "POST", adminPath, creds, nil)
+	login.Data = AuthResult{}
+	if err := json.Unmarshal(w.Body.Bytes(), &login); err != nil || w.Code != 200 || !login.Data.IsAdmin || login.Data.Token == "" {
+		t.Fatalf("管理端应允许管理员免验证码登录: %d", w.Code)
+	}
+	if err := e.db.Model(&model.User{}).Where("email = ?", "h@x.com").Update("is_admin", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	e.set(t, map[string]any{"login_captcha_enable": 0, "captcha_provider": "google"})
+
 	// 错误信息按 Content-Language 翻译，默认中文
 	w = do(all, "POST", "/api/t1/auth/login", `{"email":"h@x.com","password":"wrong-password"}`, nil)
 	if b := decode(w); w.Code != 400 || b.Msg != "邮箱或密码错误" {

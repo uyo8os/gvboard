@@ -47,7 +47,7 @@ async function submit() {
   if (f.password.length < 8) return toast('warning', t('auth.passwordTooShort'))
   if (f.password !== f.confirm) return toast('warning', t('auth.passwordMismatch'))
   if (cfg.value.site.terms_url && !agree.value) return toast('warning', t('auth.mustAgree'))
-  if (reg.value.captcha_key && !captcha.value) return toast('warning', t('auth.captchaRequired'))
+  if (reg.value.captcha_provider && !captcha.value) return toast('warning', t('auth.captchaRequired'))
   loading.value = true
   try {
     const r = await http.post<AuthResult>('/auth/register', {
@@ -86,7 +86,7 @@ async function submit() {
     <FormItem v-if="reg.email_code" :label="t('auth.emailCode')">
       <div class="flex gap-2">
         <Input v-model="form.email_code" maxlength="6" inputmode="numeric" autocomplete="one-time-code" class="h-10 flex-1" />
-        <EmailCodeButton class="h-10" :email="email" scene="register" :captcha="captcha" :need-captcha="!!reg.captcha_key" @sent="captchaRef?.reset()" />
+        <EmailCodeButton class="h-10" :email="email" scene="register" :captcha="captcha" :need-captcha="!!reg.captcha_provider" @sent="captchaRef?.reset()" />
       </div>
     </FormItem>
     <FormItem :label="t('auth.password')">
@@ -98,7 +98,7 @@ async function submit() {
     <FormItem :label="reg.invite_required ? t('auth.inviteCode') : t('auth.inviteCodeOptional')">
       <Input v-model="form.invite_code" :disabled="fromLink" class="h-10" />
     </FormItem>
-    <Captcha v-if="reg.captcha_key" ref="captchaRef" v-model="captcha" :site-key="reg.captcha_key" />
+    <Captcha v-if="reg.captcha_provider" ref="captchaRef" v-model="captcha" :provider="reg.captcha_provider" :site-key="reg.captcha_key" />
     <label v-if="cfg.site.terms_url" class="flex items-center gap-2 text-sm">
       <Checkbox v-model="agree" />
       <span>
