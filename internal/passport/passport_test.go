@@ -115,6 +115,30 @@ func must[T any](v T, err error) T {
 
 var cl = Client{IP: "10.0.0.1", UA: "test", Locale: "zh-CN"}
 
+func TestPublicSiteModes(t *testing.T) {
+	st := setting.NewStatic(map[string]any{"app_name": "Test Site", "recaptcha_enable": 1, "recaptcha_site_key": "public-key", "recaptcha_key": "secret-key"})
+	for _, mode := range []string{config.ModeAll, config.ModeAPI} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := &config.Config{Server: config.ServerConfig{Mode: mode}, API: config.APIConfig{Prefix: "/api"}}
+			r, err := server.NewRouter(cfg, zap.NewNop())
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Mount(&Module{Svc: &Service{Settings: st}})
+			w := httptest.NewRecorder()
+			r.Engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/site", nil))
+			var result struct {
+				Data SiteConfig
+			}
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil ||
+				result.Data.Site.Name != "Test Site" || result.Data.Register.CaptchaKey != "public-key" ||
+				strings.Contains(w.Body.String(), "secret-key") {
+				t.Fatalf("公开站点配置响应异常: %d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
 func TestPassport(t *testing.T) {
 	drivers := testutil.Drivers()
 	if len(drivers) == 0 {
@@ -570,12 +594,7 @@ func testHTTP(t *testing.T, e *env) {
 		t.Errorf("生成快捷登录链接失败: %d %s", w.Code, w.Body)
 	}
 
-	// 公开站点配置只在分离部署时提供，不分离部署时与不存在的路径完全一致
-	notFound := do(all, "GET", "/api/t1/not-exist", "", nil)
-	w = do(all, "GET", "/api/t1/site", "", nil)
-	if w.Code != 404 || w.Body.String() != notFound.Body.String() {
-		t.Errorf("不分离部署时 /site 应返回统一 404: %d", w.Code)
-	}
+	// 公开站点配置随后台设置更新。
 	e.set(t, map[string]any{"recaptcha_enable": 1, "recaptcha_site_key": "site-key", "recaptcha_key": "secret-key", "email_whitelist_enable": 1})
 	w = do(api, "GET", "/api/t1/site", "", nil)
 	var site struct {

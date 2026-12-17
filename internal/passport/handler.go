@@ -7,7 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"gvboard/internal/auth"
-	"gvboard/internal/config"
 	"gvboard/internal/httpx"
 	"gvboard/internal/server"
 )
@@ -26,7 +25,7 @@ type Module struct {
 //	POST {api}/auth/code-login      快捷登录码登录
 //	POST {api}/auth/quick-login     生成快捷登录链接（需登录）
 //	POST {api}/invite/visit         邀请链接访问统计
-//	GET  {api}/site                 公开站点配置（仅分离部署）
+//	GET  {api}/site                 公开站点配置
 func (m *Module) Register(r *server.Router) {
 	g := r.API
 	g.POST("/auth/register", m.register)
@@ -36,9 +35,7 @@ func (m *Module) Register(r *server.Router) {
 	g.POST("/auth/code-login", m.codeLogin)
 	g.POST("/auth/quick-login", m.Svc.Auth.RequireUser(), m.quickLogin)
 	g.POST("/invite/visit", m.inviteVisit)
-	if r.Config.Server.Mode == config.ModeAPI {
-		g.GET("/site", m.site)
-	}
+	g.GET("/site", m.site)
 }
 
 func (m *Module) client(c *gin.Context) Client {
