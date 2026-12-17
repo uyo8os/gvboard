@@ -7,9 +7,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// 版本信息，构建时通过 -ldflags "-X gvboard/internal/cli.Version=..." 注入。
+// 稳定版发布时保留源码版本，只在构建时注入 BuildTime。
 var (
-	Version   = "dev"
+	Version   = "v0.1.24"
 	BuildTime = ""
 )
 

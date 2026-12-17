@@ -206,4 +206,17 @@ go build -trimpath -ldflags "-s -w" -o gvboard ./cmd/gvboard
 
 ## 发布
 
-推送 `v` 开头的标签（如 `v1.0.0`）后，GitHub Actions 会运行测试、编译各平台程序并发布 Release，详见部署文档第 14 节。
+**准备版本**　稳定版标签格式为 `vX.Y.Z`，三段均为数字。发布新版本时，在同一次提交中修改以下三处，再将提交推送到待发布分支。
+
+1. 在 [internal/cli/root.go](internal/cli/root.go) 中修改 `Version`。用 `go run ./cmd/gvboard version` 核对程序输出。
+2. 在 [CHANGELOG.md](CHANGELOG.md) 顶部添加同名二级标题（如 `## v0.1.25`）和版本说明。
+3. 同步修改 [release.yml](.github/workflows/release.yml) 中 `workflow_dispatch.inputs.version.default`，让手动发布表单显示新版本。
+
+**发布方式**　任选一种。
+
+- 手动发布：在 GitHub 的 **Actions → Publish release → Run workflow** 选择分支，核对 **Stable version tag (vX.Y.Z)** 后运行。测试和构建通过后，工作流会为运行开始时的分支提交创建缺失的标签。
+- 标签发布：在待发布提交上创建并推送同名新标签，例如 `git tag v0.1.25` 和 `git push origin v0.1.25`。先确认本地同名标签指向正确的提交。
+
+工作流会运行 Go 检查和测试、构建前端及五个平台的程序，并解压 Linux amd64 发布包运行 `gvboard version`。版本不一致、远端标签指向其他提交或同名 Release 已存在（包括草稿）时，发布会停止。成功后会将五个压缩包、`install.sh` 和 `sha256sums.txt` 上传到 Release 并设为 **Latest**。
+
+**GitHub 配置**　无需添加自定义 Secrets。工作流使用 GitHub 自动提供的 `GITHUB_TOKEN`，仅发布任务申请 `contents: write`。在仓库启用 Actions，并确保仓库或组织规则允许创建版本标签和 Release。手动运行需要默认分支已包含该工作流。

@@ -1,20 +1,35 @@
-# 推送 v* 标签时：测试 → 构建前端 → 交叉编译 → 发布 GitHub Release
-#   git tag v1.0.0
-#   git push origin v1.0.0
-# 版本说明取自 CHANGELOG.md 中的 “## {标签}” 一段（需在打标签前提交），没有该段时使用 GitHub 自动生成的说明。
-# 也可在 Actions 页手动运行（只构建、不发布），用于检查构建是否正常。
-name: release
+name: Publish release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version tag (vX.Y.Z)
+        required: true
+        type: string
+        default: 'v0.1.24'
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
 
 jobs:
+  validate:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 检查版本、远端标签和已有 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/check-release.sh
+
   test:
+    needs: validate
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -64,7 +79,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: 构建前端（管理端 + 默认主题）
+      - name: 构建管理端和用户端的全部主题
         working-directory: web
         run: |
           npm ci --no-audit --no-fund
@@ -80,10 +95,8 @@ jobs:
           CGO_ENABLED: "0"
           GOFLAGS: -buildvcs=false
         run: |
-          VERSION="${GITHUB_REF_NAME}"
-          [ "${GITHUB_REF_TYPE}" = tag ] || VERSION="dev-${GITHUB_SHA::7}"
           BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          LDFLAGS="-s -w -X gvboard/internal/cli.Version=${VERSION} -X gvboard/internal/cli.BuildTime=${BUILD_TIME}"
+          LDFLAGS="-s -w -X gvboard/internal/cli.BuildTime=${BUILD_TIME}"
           mkdir -p dist
           for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; do
             os=${target%/*}; arch=${target#*/}
@@ -105,7 +118,18 @@ jobs:
           chmod +x dist/install.sh
           cd dist
           sha256sum gvboard_* > sha256sums.txt
-          cat sha256sums.txt
+          sha256sum -c sha256sums.txt
+          bash -n install.sh
+
+      - name: 运行发布包中的程序并核对版本
+        run: |
+          tar -xzf dist/gvboard_linux_amd64.tar.gz -C "$RUNNER_TEMP" gvboard
+          actual=$("$RUNNER_TEMP/gvboard" version)
+          echo "$actual"
+          if [[ "$actual" != "gvboard $VERSION "* ]]; then
+            echo "::error::程序版本与发布标签 $VERSION 不一致"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -113,19 +137,35 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-      - name: 版本说明
-        id: notes
-        if: github.ref_type == 'tag'
-        run: |
-          f="$RUNNER_TEMP/release-notes.md"
-          awk -v h="## ${GITHUB_REF_NAME}" '$0 == h { on = 1; next } on && /^## / { exit } on' CHANGELOG.md | sed 's/^##/#/' > "$f"
-          if grep -q '[^[:space:]]' "$f"; then echo "path=$f" >> "$GITHUB_OUTPUT"; else echo "CHANGELOG.md 中没有 ${GITHUB_REF_NAME}，使用自动生成的说明"; fi
-
-      - name: 发布 Release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-release-${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          files: dist/*
-          body_path: ${{ steps.notes.outputs.path }}
-          generate_release_notes: ${{ steps.notes.outputs.path == '' }}
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: gvboard-dist
+          path: dist
+      - name: 校验发布文件
+        working-directory: dist
+        run: |
+          sha256sum -c sha256sums.txt
+          bash -n install.sh
+      - name: 复查 Release 和标签，按需创建标签
+        run: bash .github/scripts/check-release.sh publish
+      - name: 发布稳定版并设为 Latest
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v h="## $VERSION" '$0 == h { on = 1; next } on && /^## / { exit } on' CHANGELOG.md | sed 's/^##/#/' > "$notes"
+          args=(--generate-notes)
+          if grep -q '[^[:space:]]' "$notes"; then
+            args=(--notes-file "$notes")
+          fi
+          gh release create "$VERSION" dist/* --verify-tag --latest --title "$VERSION" "${args[@]}"
