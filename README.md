@@ -206,11 +206,12 @@ go build -trimpath -ldflags "-s -w" -o gvboard ./cmd/gvboard
 
 ## 发布
 
-**准备版本**　稳定版标签格式为 `vX.Y.Z`，三段均为数字。发布新版本时，在同一次提交中修改以下三处，再将提交推送到待发布分支。
+**准备版本**　稳定版标签格式为 `vX.Y.Z`，三段均为数字。发布新版本时，在同一次提交中修改以下两处，再将提交推送到待发布分支。
 
 1. 在 [internal/cli/root.go](internal/cli/root.go) 中修改 `Version`。用 `go run ./cmd/gvboard version` 核对程序输出。
-2. 在 [CHANGELOG.md](CHANGELOG.md) 顶部添加同名二级标题（如 `## v0.1.25`）和版本说明。
-3. 同步修改 [release.yml](.github/workflows/release.yml) 中 `workflow_dispatch.inputs.version.default`，让手动发布表单显示新版本。
+2. 同步修改 [release.yml](.github/workflows/release.yml) 中 `workflow_dispatch.inputs.version.default`，让手动发布表单显示新版本。
+
+Release 说明自动生成一行 **Full Changelog** 链接，指向上一稳定版与本次发布的差异。首次发布时链接到该版本的 `CHANGELOG.md`。
 
 **发布方式**　任选一种。
 

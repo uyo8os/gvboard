@@ -162,10 +162,11 @@ jobs:
         run: bash .github/scripts/check-release.sh publish
       - name: 发布稳定版并设为 Latest
         run: |
-          notes="$RUNNER_TEMP/release-notes.md"
-          awk -v h="## $VERSION" '$0 == h { on = 1; next } on && /^## / { exit } on' CHANGELOG.md | sed 's/^##/#/' > "$notes"
-          args=(--generate-notes)
-          if grep -q '[^[:space:]]' "$notes"; then
-            args=(--notes-file "$notes")
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [[ -n "$previous" ]]; then
+            url="$repo/compare/$previous...$VERSION"
+          else
+            url="$repo/blob/$VERSION/CHANGELOG.md"
           fi
-          gh release create "$VERSION" dist/* --verify-tag --latest --title "$VERSION" "${args[@]}"
+          gh release create "$VERSION" dist/* --verify-tag --latest --title "$VERSION" --notes "**Full Changelog**: $url"

@@ -13,8 +13,6 @@ else
   [[ "$GITHUB_REF" == "refs/tags/$VERSION" ]] || fail "推送标签与版本不一致"
 fi
 
-current=$(awk '/^## / {print $2; exit}' CHANGELOG.md)
-[[ "$current" == "$VERSION" ]] || fail "更新日志首个版本为 $current，与 $VERSION 不一致"
 commit=$(git rev-parse HEAD)
 [[ "$commit" == "$(git rev-parse "$GITHUB_SHA^{commit}")" ]] || fail "检出的提交与触发工作流的提交不一致"
 
