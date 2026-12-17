@@ -67,7 +67,7 @@ const activeCls =
   'h-9 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground data-[active=true]:shadow-sm ' +
   'data-[active=true]:hover:bg-sidebar-primary/90 data-[active=true]:hover:text-sidebar-primary-foreground'
 
-const releasesURL = 'https://github.com/gunzi-666/gvboard/releases'
+const releasesURL = 'https://github.com/uyo8os/gvboard/releases'
 const version = ref<{ version: string; build_time: string } | null>(null)
 const versionTip = computed(() => {
   const v = version.value

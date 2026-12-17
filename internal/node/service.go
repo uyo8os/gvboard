@@ -496,7 +496,7 @@ func (s *Service) installCommand(id int64) string {
 	if host == "" {
 		host = s.Settings.String("app_url")
 	}
-	return fmt.Sprintf("wget -N https://raw.githubusercontent.com/wyx2685/v2node/master/script/install.sh && bash install.sh --api-host %s --node-id %d --api-key %s",
+	return fmt.Sprintf("wget -N https://raw.githubusercontent.com/uyo8os/v2node/main/script/install.sh && bash install.sh --api-host %s --node-id %d --api-key %s",
 		shellQuote(host), id, shellQuote(s.Settings.String("server_token")))
 }
 

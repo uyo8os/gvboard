@@ -18,7 +18,7 @@ import { useList } from '../paged'
 import { moveItem } from '../helpers'
 import type { NodeMachine, ServerRow, V2nodeRelease } from '../types'
 
-const installScript = 'https://raw.githubusercontent.com/gunzi-666/v2node/gvboard/script/install.sh'
+const installScript = 'https://raw.githubusercontent.com/uyo8os/v2node/gvboard/script/install.sh'
 const logLevels = ['debug', 'info', 'warning', 'error', 'none'].map((v) => ({ label: v, value: v }))
 
 const list = useList(() => admin.get<NodeMachine[]>('/machines'))

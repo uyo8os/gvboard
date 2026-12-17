@@ -65,7 +65,7 @@ const groups = computed(() => {
 const current = computed(() => menu.find((m) => m.path === route.path))
 const logoFailed = ref(false)
 
-const releasesURL = 'https://github.com/gunzi-666/gvboard/releases'
+const releasesURL = 'https://github.com/uyo8os/gvboard/releases'
 const version = ref<{ version: string; build_time: string } | null>(null)
 const sysStatus = ref<{ schedule: boolean; queue: boolean } | null>(null)
 

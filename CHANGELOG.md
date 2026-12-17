@@ -335,7 +335,7 @@
 
 - 本版本**有数据库变更**：替换程序后必须执行 `./gvboard migrate`（使用安装脚本升级会自动执行），然后重启。
   - `v2_node_machine` 新增 `update_version`、`update_id`、`update_error` 三列；不改动原有业务表。
-- 远程更新需要节点机已运行 [v2node gvboard 版](https://github.com/gunzi-666/v2node/tree/gvboard) `v0.4.9-gvboard.3` 及以上。更早版本的节点机请登录服务器重新执行一次安装脚本（`machine.json` 会保留，不需要重新接入），之后即可在面板远程更新。
+- 远程更新需要节点机已运行 [v2node gvboard 版](https://github.com/uyo8os/v2node/tree/gvboard) `v0.4.9-gvboard.3` 及以上。更早版本的节点机请登录服务器重新执行一次安装脚本（`machine.json` 会保留，不需要重新接入），之后即可在面板远程更新。
 
 ### 新功能
 
@@ -358,7 +358,7 @@
 
 - 本版本**有数据库变更**：替换程序后必须执行 `./gvboard migrate`（使用安装脚本升级会自动执行），然后重启。
   - 新增表 `v2_node_machine`，新增设置 `node_machine_enable`（默认关闭）；不改动原有业务表。
-- 节点机功能需要搭配 [v2node gvboard 版](https://github.com/gunzi-666/v2node/tree/gvboard) `v0.4.9-gvboard.2` 及以上。不使用节点机的站点无需更换节点程序，原有配置文件方式不受影响。
+- 节点机功能需要搭配 [v2node gvboard 版](https://github.com/uyo8os/v2node/tree/gvboard) `v0.4.9-gvboard.2` 及以上。不使用节点机的站点无需更换节点程序，原有配置文件方式不受影响。
 
 ### 新功能
 
@@ -370,7 +370,7 @@
 2. 左侧「服务器 → 节点机」添加节点机，复制生成的安装命令，在服务器上以 root 执行：
 
    ```bash
-   wget -N https://raw.githubusercontent.com/gunzi-666/v2node/gvboard/script/install.sh && bash install.sh --panel https://面板地址 --code 接入码
+   wget -N https://raw.githubusercontent.com/uyo8os/v2node/gvboard/script/install.sh && bash install.sh --panel https://面板地址 --code 接入码
    ```
 
 3. 接入后在面板里选择这台机器运行哪些节点、哪些节点开启审计、日志级别，节点机按拉取间隔自动生效。
@@ -393,7 +393,7 @@
 
 - 本版本**有数据库变更**：替换程序后必须执行 `./gvboard migrate`（使用安装脚本升级会自动执行），然后重启。
   - 新增表 `v2_audit_rule`、`v2_audit_log`、`v2_audit_log_detail`，新增设置 `audit_log_retention_days`；不改动原有业务表。
-- 审计功能需要搭配 [v2node gvboard 版](https://github.com/gunzi-666/v2node/tree/gvboard)（`v0.4.9-gvboard.1` 及以上），并在节点配置中开启 `AuditEnable`。不使用审计的站点无需更换节点程序。
+- 审计功能需要搭配 [v2node gvboard 版](https://github.com/uyo8os/v2node/tree/gvboard)（`v0.4.9-gvboard.1` 及以上），并在节点配置中开启 `AuditEnable`。不使用审计的站点无需更换节点程序。
 
 ### 新功能
 

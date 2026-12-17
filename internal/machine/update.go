@@ -18,10 +18,10 @@ import (
 )
 
 // 远程更新 v2node（决策 D84）：管理员点击「检查更新」时才查询 GitHub；下发的只有版本号，
-// 下载地址固定在 v2node 程序中（gunzi-666/v2node 的 Release），节点机自行下载、校验 sha256 并替换。
+// 下载地址固定在 v2node 程序中（uyo8os/v2node 的 Release），节点机自行下载、校验 sha256 并替换。
 
 // ReleasesURL gvboard 版 v2node 的 Release 列表。
-const ReleasesURL = "https://api.github.com/repos/gunzi-666/v2node/releases?per_page=50"
+const ReleasesURL = "https://api.github.com/repos/uyo8os/v2node/releases?per_page=50"
 
 var (
 	versionPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+-gvboard[0-9A-Za-z.\-]*$`)

@@ -156,7 +156,7 @@ Linux 服务器（root 用户）使用安装脚本，支持全新安装、从原
 
 ```bash
 mkdir -p /root/gvboard-install && cd /root/gvboard-install
-curl -fsSLO https://github.com/gunzi-666/gvboard/releases/latest/download/install.sh
+curl -fsSLO https://github.com/uyo8os/gvboard/releases/latest/download/install.sh
 bash install.sh
 ```
 
