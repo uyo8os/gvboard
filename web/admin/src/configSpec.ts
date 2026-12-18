@@ -52,6 +52,13 @@ export const configGroups: ConfigGroup[] = [
         placeholder: '请输入订阅URL，末尾不要/。逗号分割支持多域名',
       },
       {
+        key: 'subscribe_url_backup',
+        label: '备用订阅URL',
+        kind: 'text',
+        help: '填写一个备用地址，系统会自动追加订阅路径和令牌。留空则关闭备用链接。',
+        placeholder: 'https://backup.example.com',
+      },
+      {
         key: 'subscribe_path',
         label: '订阅路径',
         kind: 'text',

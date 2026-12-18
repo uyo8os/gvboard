@@ -122,6 +122,7 @@ func TestFetchSave(t *testing.T) {
 			{map[string]any{"stripe_pk_live": "x"}, "stripe_pk_live"},
 			{map[string]any{"app_name": "新", "invite_commission": "abc"}, "invite_commission"},
 			{map[string]any{"app_name": "新", "app_url": "example.com"}, "app_url"},
+			{map[string]any{"subscribe_url_backup": "https://bad.example?token=123"}, "subscribe_url_backup"},
 			{map[string]any{"logo": "javascript:alert(1)"}, "logo"},
 			{map[string]any{"ticket_status": 3}, "ticket_status"},
 			{map[string]any{"reset_traffic_method": 5}, "reset_traffic_method"},
@@ -144,7 +145,7 @@ func TestFetchSave(t *testing.T) {
 		}
 
 		err = e.Save(ctx, map[string]any{
-			"app_name": "我的站", "app_url": "https://a.example.com", "logo": "", "ticket_status": json.Number("2"),
+			"app_name": "我的站", "app_url": "https://a.example.com", "subscribe_url_backup": "https://backup.example", "logo": "", "ticket_status": json.Number("2"),
 			"deposit_bounus": []any{"100:10", "", "200.5:30"}, "email_template": "classic", "server_token": "",
 			"commission_distribution_l1": json.Number("12.5"), "email_password": nil, "telegram_welcome": "<b>{app_name}</b>",
 			"email_encryption": " SSL ",
@@ -156,6 +157,13 @@ func TestFetchSave(t *testing.T) {
 			len(e.Settings.Strings("deposit_bounus")) != 3 || e.Settings.Float("commission_distribution_l1") != 12.5 ||
 			e.Settings.String("email_password") != "" || e.Settings.String("telegram_welcome") != "<b>{app_name}</b>" {
 			t.Fatal("保存结果错误")
+		}
+		site, err := e.Fetch("site")
+		if err != nil || site["site"]["subscribe_url_backup"] != "https://backup.example" {
+			t.Fatal("备用订阅地址未保存到站点分组", err)
+		}
+		if err := e.Save(ctx, map[string]any{"subscribe_url_backup": ""}); err != nil || e.Settings.String("subscribe_url_backup") != "" {
+			t.Fatal("清空备用地址失败", err)
 		}
 		if e.Settings.String("email_host") != "" {
 			t.Fatal("没有提交的项不应修改")

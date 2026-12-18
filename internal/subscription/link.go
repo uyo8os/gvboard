@@ -49,6 +49,12 @@ func (l *Linker) now() time.Time {
 
 // URL 生成订阅链接。未设置订阅域名时使用 baseURL（当前请求的地址）。
 func (l *Linker) URL(ctx context.Context, sub *model.Subscription, baseURL string) (string, error) {
+	primary, _, err := l.URLs(ctx, sub, baseURL)
+	return primary, err
+}
+
+// URLs 主备地址共用同一次生成的路径和令牌，避免一次性令牌或时效窗口不一致。
+func (l *Linker) URLs(ctx context.Context, sub *model.Subscription, baseURL string) (string, *string, error) {
 	path := l.Settings.String("subscribe_path")
 	if path == "" {
 		path = defaultSubscribePath
@@ -58,7 +64,7 @@ func (l *Linker) URL(ctx context.Context, sub *model.Subscription, baseURL strin
 	case LinkOneTime:
 		t, err := l.oneTimeToken(ctx, sub.Token)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		token = t
 	case LinkTOTP:
@@ -70,7 +76,14 @@ func (l *Linker) URL(ctx context.Context, sub *model.Subscription, baseURL strin
 			host = u
 		}
 	}
-	return host + path + "?token=" + token, nil
+	suffix := path + "?token=" + token
+	primary := host + suffix
+	backup := strings.TrimRight(strings.TrimSpace(l.Settings.String("subscribe_url_backup")), "/")
+	if backup == "" {
+		return primary, nil, nil
+	}
+	backup += suffix
+	return primary, &backup, nil
 }
 
 // oneTimeToken 同一订阅 24 小时内复用同一个一次性 token；并发生成时以先写入的为准。

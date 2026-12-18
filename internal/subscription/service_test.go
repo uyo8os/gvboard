@@ -111,10 +111,24 @@ func testQueryAndLink(t *testing.T, s *Service) {
 		t.Errorf("不能读取其他用户的订阅，实际 %v", err)
 	}
 
+	if list[0].SubscribeURLBackup != nil || list[1].SubscribeURLBackup != nil {
+		t.Fatal("未配置时不应提供备用链接")
+	}
+	const backup = "https://backup.example/base"
+	set(t, s, map[string]any{"subscribe_url_backup": "  " + backup + "//  "})
+	list, err = s.List(ctx, u.ID, "http://req.host")
+	if err != nil || len(list) != 2 {
+		t.Fatal(err)
+	}
+	for i, token := range []string{primary.Token, second.Token} {
+		if list[i].SubscribeURLBackup == nil || *list[i].SubscribeURLBackup != backup+defaultSubscribePath+"?token="+token {
+			t.Fatal("备用地址应使用各自的订阅令牌")
+		}
+	}
 	// 自定义订阅路径与订阅域名
 	set(t, s, map[string]any{"subscribe_path": "/s/abc", "subscribe_url": "https://a.example,https://b.example"})
 	v, _ := s.Get(ctx, u.ID, primary.ID, "http://req.host")
-	if !strings.HasSuffix(v.SubscribeURL, "/s/abc?token="+primary.Token) ||
+	if v.SubscribeURLBackup == nil || *v.SubscribeURLBackup != backup+"/s/abc?token="+primary.Token || !strings.HasSuffix(v.SubscribeURL, "/s/abc?token="+primary.Token) ||
 		!(strings.HasPrefix(v.SubscribeURL, "https://a.example/") || strings.HasPrefix(v.SubscribeURL, "https://b.example/")) {
 		t.Errorf("订阅链接应使用订阅域名与路径: %s", v.SubscribeURL)
 	}
@@ -124,7 +138,7 @@ func testQueryAndLink(t *testing.T, s *Service) {
 	v1, _ := s.Get(ctx, u.ID, primary.ID, "")
 	v2, _ := s.Get(ctx, u.ID, primary.ID, "")
 	otp := v1.SubscribeURL[strings.Index(v1.SubscribeURL, "token=")+6:]
-	if !strings.HasSuffix(v2.SubscribeURL, "token="+otp) || otp == primary.Token || len(otp) != 32 {
+	if v1.SubscribeURLBackup == nil || *v1.SubscribeURLBackup != backup+"/s/abc?token="+otp || !strings.HasSuffix(v2.SubscribeURL, "token="+otp) || otp == primary.Token || len(otp) != 32 {
 		t.Errorf("一次性 token 不正确: %s / %s", v1.SubscribeURL, v2.SubscribeURL)
 	}
 	if got, _ := s.Cache.Get(ctx, s.Cache.KeyOf(cache.KeySubscribeOTPToken, otp)).Result(); got != primary.Token {
@@ -134,9 +148,10 @@ func testQueryAndLink(t *testing.T, s *Service) {
 	// 时效 token：ID 为订阅 ID
 	set(t, s, map[string]any{"show_subscribe_method": LinkTOTP, "show_subscribe_expire": 10})
 	now := time.Now()
-	s.Linker.Now = func() time.Time { return now }
+	calls := 0
+	s.Linker.Now = func() time.Time { calls++; return now }
 	v, _ = s.Get(ctx, u.ID, second.ID, "")
-	if !strings.HasSuffix(v.SubscribeURL, "?token="+TOTPToken(second.ID, second.Token, 10, now)) {
+	if calls != 1 || v.SubscribeURLBackup == nil || *v.SubscribeURLBackup != backup+"/s/abc?token="+TOTPToken(second.ID, second.Token, 10, now) || !strings.HasSuffix(v.SubscribeURL, "?token="+TOTPToken(second.ID, second.Token, 10, now)) {
 		t.Errorf("时效 token 不正确: %s", v.SubscribeURL)
 	}
 }

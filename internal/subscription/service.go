@@ -65,26 +65,27 @@ type View struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	// DisplayName 显示名称：有备注时为备注，否则为套餐名（同套餐多个时带序号），没有套餐时为空（见 DisplayNames）。
-	DisplayName    string     `json:"display_name"`
-	IsPrimary      bool       `json:"is_primary"`
-	Plan           *PlanBrief `json:"plan"`
-	TransferEnable int64      `json:"transfer_enable"`
-	U              int64      `json:"u"`
-	D              int64      `json:"d"`
-	DeviceLimit    *int64     `json:"device_limit"`
-	SpeedLimit     *int64     `json:"speed_limit"`
-	ExpiredAt      *int64     `json:"expired_at"`
-	AutoRenewal    bool       `json:"auto_renewal"`
-	RemindExpire   bool       `json:"remind_expire"`
-	RemindTraffic  bool       `json:"remind_traffic"`
-	Banned         bool       `json:"banned"`
-	NextResetAt    *int64     `json:"next_reset_at"`
-	CanAdvance     bool       `json:"can_advance"`
-	ResetDay       *int       `json:"reset_day"`
-	AliveIP        int64      `json:"alive_ip"`
-	SubscribeURL   string     `json:"subscribe_url"`
-	AllowNewPeriod bool       `json:"allow_new_period"`
-	CreatedAt      int64      `json:"created_at"`
+	DisplayName        string     `json:"display_name"`
+	IsPrimary          bool       `json:"is_primary"`
+	Plan               *PlanBrief `json:"plan"`
+	TransferEnable     int64      `json:"transfer_enable"`
+	U                  int64      `json:"u"`
+	D                  int64      `json:"d"`
+	DeviceLimit        *int64     `json:"device_limit"`
+	SpeedLimit         *int64     `json:"speed_limit"`
+	ExpiredAt          *int64     `json:"expired_at"`
+	AutoRenewal        bool       `json:"auto_renewal"`
+	RemindExpire       bool       `json:"remind_expire"`
+	RemindTraffic      bool       `json:"remind_traffic"`
+	Banned             bool       `json:"banned"`
+	NextResetAt        *int64     `json:"next_reset_at"`
+	CanAdvance         bool       `json:"can_advance"`
+	ResetDay           *int       `json:"reset_day"`
+	AliveIP            int64      `json:"alive_ip"`
+	SubscribeURL       string     `json:"subscribe_url"`
+	SubscribeURLBackup *string    `json:"subscribe_url_backup"`
+	AllowNewPeriod     bool       `json:"allow_new_period"`
+	CreatedAt          int64      `json:"created_at"`
 }
 
 // List 用户的全部订阅，主订阅在前。
@@ -235,7 +236,7 @@ func (s *Service) plans(ctx context.Context, subs []model.Subscription) (map[int
 }
 
 func (s *Service) view(ctx context.Context, sub *model.Subscription, plan *model.Plan, baseURL string) (View, error) {
-	link, err := s.Linker.URL(ctx, sub, baseURL)
+	link, backup, err := s.Linker.URLs(ctx, sub, baseURL)
 	if err != nil {
 		return View{}, err
 	}
@@ -255,7 +256,7 @@ func (s *Service) view(ctx context.Context, sub *model.Subscription, plan *model
 		TransferEnable: sub.TransferEnable, U: sub.U, D: sub.D,
 		DeviceLimit: sub.DeviceLimit, SpeedLimit: sub.SpeedLimit, ExpiredAt: sub.ExpiredAt,
 		AutoRenewal: sub.AutoRenewal == 1, RemindExpire: sub.RemindExpire == 1, RemindTraffic: sub.RemindTraffic == 1,
-		Banned: sub.Banned == 1, AliveIP: alive, SubscribeURL: link,
+		Banned: sub.Banned == 1, AliveIP: alive, SubscribeURL: link, SubscribeURLBackup: backup,
 		AllowNewPeriod: enabled, CreatedAt: sub.CreatedAt,
 		ResetDay: ResetDay(sub, plan, global, now), NextResetAt: NextResetAt(sub, plan, global, now), CanAdvance: canAdvance,
 	}

@@ -210,7 +210,7 @@ func (m *Module) getSubscribe(c *gin.Context) {
 	data := gin.H{
 		"plan_id": nil, "token": nil, "expired_at": nil, "u": nil, "d": nil,
 		"transfer_enable": nil, "device_limit": nil, "email": u.Email, "uuid": nil,
-		"alive_ip": 0, "subscribe_url": nil, "reset_day": nil, "next_reset_at": nil,
+		"alive_ip": 0, "subscribe_url": nil, "subscribe_url_backup": nil, "reset_day": nil, "next_reset_at": nil,
 		"allow_new_period": m.Settings.Int("allow_new_period"),
 	}
 	if sub == nil {
@@ -239,12 +239,12 @@ func (m *Module) getSubscribe(c *gin.Context) {
 		m.fail(c, err)
 		return
 	}
-	link, err := m.Subs.Linker.URL(ctx, sub, baseURL(c))
+	link, backup, err := m.Subs.Linker.URLs(ctx, sub, baseURL(c))
 	if err != nil {
 		m.fail(c, err)
 		return
 	}
-	data["alive_ip"], data["subscribe_url"] = alive, link
+	data["alive_ip"], data["subscribe_url"], data["subscribe_url_backup"] = alive, link, backup
 	now := time.Now()
 	data["next_reset_at"] = subscription.NextResetAt(sub, plan, m.Settings.Int("reset_traffic_method"), now)
 	data["reset_day"] = subscription.ResetDay(sub, plan, m.Settings.Int("reset_traffic_method"), now)

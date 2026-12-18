@@ -383,6 +383,9 @@ func testHTTP(t *testing.T, s *Service) {
 		t.Errorf("未登录应返回 401，实际 %d", w.Code)
 	}
 	w := do("GET", "/api/t1/user/subscriptions", "", token)
+	if !strings.Contains(w.Body.String(), `"subscribe_url_backup":null`) {
+		t.Fatal("未配置备用地址应返回 null")
+	}
 	var list struct {
 		Data []subscription.View `json:"data"`
 	}
@@ -392,6 +395,9 @@ func testHTTP(t *testing.T, s *Service) {
 	}
 	if w := do("PUT", "/api/t1/user/subscriptions/abc", `{"name":"x"}`, token); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("非法订阅 ID 应返回 422，实际 %d", w.Code)
+	}
+	if err := s.Settings.Set(ctx, map[string]any{"subscribe_url_backup": "https://backup.example/"}); err != nil {
+		t.Fatal(err)
 	}
 	pub := pubid.Encode(pubid.Subscription, primary.ID)
 	if list.Data[0].ID != pub {
@@ -406,7 +412,7 @@ func testHTTP(t *testing.T, s *Service) {
 		t.Errorf("修改订阅失败: %d %s", w.Code, w.Body)
 	}
 	if w := do("GET", "/api/t1/user/subscriptions/"+itoa(pub), "", token); w.Code != 200 ||
-		!strings.Contains(w.Body.String(), `"id":`+itoa(pub)) || !strings.Contains(w.Body.String(), `"display_name":"手机"`) {
+		!strings.Contains(w.Body.String(), `"id":`+itoa(pub)) || !strings.Contains(w.Body.String(), `"display_name":"手机"`) || !strings.Contains(w.Body.String(), "https://backup.example/api/v1/client/subscribe?token="+primary.Token) {
 		t.Errorf("订阅详情应输出订阅编号与显示名称: %d %s", w.Code, w.Body)
 	}
 	if w := do("GET", "/api/t1/user/info", "", token); w.Code != 200 || !strings.Contains(w.Body.String(), `"email":"h@x.com"`) {

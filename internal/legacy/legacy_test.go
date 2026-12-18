@@ -440,7 +440,11 @@ func testUser(t *testing.T, e *env) {
 		info["email"] != "user@x.com" || info["expired_at"] != float64(exp) || info["avatar_url"] == "" {
 		t.Errorf("用户信息不正确: %v", info)
 	}
+	e.set(map[string]any{"subscribe_url_backup": "https://backup.example", "subscribe_path": "/s/abc"})
 	s := e.get("/api/v1/user/getSubscribe", token).obj(t)
+	if s["subscribe_url_backup"] != "https://backup.example/s/abc?token="+primary.Token {
+		t.Fatal("兼容接口未返回备用地址")
+	}
 	planObj, _ := s["plan"].(map[string]any)
 	if s["token"] != primary.Token || s["u"] != float64(10) || s["d"] != float64(20) || planObj["name"] != "P1" ||
 		!strings.Contains(s["subscribe_url"].(string), primary.Token) || s["alive_ip"] != float64(0) {

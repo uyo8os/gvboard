@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"gvboard/internal/phpx"
@@ -74,6 +76,25 @@ func validateSecurePath(v any) error {
 }
 
 var subscribePathPattern = regexp.MustCompile(`^(/[A-Za-z0-9_-]+)+$`)
+
+func validateBackupSubscribeURL(v any) error {
+	raw, _ := v.(string)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil ||
+		strings.ContainsAny(raw, ",，?#\\ \t\r\n") || strings.HasSuffix(u.Host, ":") {
+		return fmt.Errorf("请填写单个 http:// 或 https:// 备用订阅地址，不含账号、查询参数或片段")
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return fmt.Errorf("备用订阅地址端口无效")
+		}
+	}
+	return nil
+}
 
 func validateSubscribePath(v any) error {
 	s, _ := v.(string)
@@ -229,6 +250,7 @@ var defs = []Def{
 	{Key: "stop_register", Type: TypeBool, Default: 0, Group: GroupSite},
 	{Key: "home_enable", Type: TypeBool, Default: 1, Group: GroupSite},
 	{Key: "subscribe_url", Type: TypeString, Default: "", Group: GroupSite},
+	{Key: "subscribe_url_backup", Type: TypeString, Default: "", Group: GroupSite, Validate: validateBackupSubscribeURL},
 	{Key: "subscribe_path", Type: TypeString, Default: "", Group: GroupSite, Validate: validateSubscribePath},
 	{Key: "try_out_enable", Type: TypeBool, Default: 0, Group: GroupSite},
 	{Key: "try_out_plan_id", Type: TypeInt, Default: 0, Group: GroupSite},
