@@ -470,6 +470,10 @@ func testUser(t *testing.T, e *env) {
 		t.Error("其它订阅的 token 不应被重置")
 	}
 
+	// 消费限制不影响礼品卡兑换与提前开启下一周期。
+	if err := e.db.Model(&model.User{}).Where("id = ?", u.ID).Update("consumption_restricted", 1).Error; err != nil {
+		t.Fatal(err)
+	}
 	// 礼品卡作用于主订阅，返回 data/type/value
 	e.db.Create(&model.Giftcard{Code: "G1", Name: "g", Type: 3, Value: ptr(int64(2))})
 	wantInvalid(t, e.post("/api/v1/user/redeemgiftcard", token, nil), "giftcard")

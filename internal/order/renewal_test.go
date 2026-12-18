@@ -78,6 +78,10 @@ func testAutoRenew(t *testing.T, e *env) {
 	h := e.user(t, "h@x.com", 5000)
 	setup(primary(h), plan, soon, 1, [2]any{PeriodMonth, plan}, [2]any{PeriodReset, plan}) // 最近一单为重置包
 
+	limited := e.user(t, "limited@x.com", 5000)
+	setup(primary(limited), plan, soon, 1, [2]any{PeriodMonth, plan})
+	e.restrictConsumption(t, limited.ID, 1)
+
 	renewed, failed, err := e.AutoRenew(ctx)
 	if err != nil || renewed != 2 || failed != 5 {
 		t.Fatalf("续费结果错误：成功 %d 失败 %d %v", renewed, failed, err)
@@ -118,5 +122,12 @@ func testAutoRenew(t *testing.T, e *env) {
 	}
 	if e.balance(t, a.ID) != 4000 {
 		t.Fatal("不应重复扣费")
+	}
+	if s := primary(limited); s.AutoRenewal != 1 || *s.ExpiredAt != soon || e.balance(t, limited.ID) != 5000 || len(e.balanceLogs(t, limited.ID)) != 0 {
+		t.Fatal("消费限制期间应保留自动续费设置、到期时间和余额")
+	}
+	e.restrictConsumption(t, limited.ID, 0)
+	if renewed, failed, err = e.AutoRenew(ctx); err != nil || renewed != 1 || failed != 0 || e.balance(t, limited.ID) != 4000 || *primary(limited).ExpiredAt != wantExp {
+		t.Fatalf("解除限制后应按原规则续费: %d %d %v", renewed, failed, err)
 	}
 }

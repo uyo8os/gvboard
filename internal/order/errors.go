@@ -10,6 +10,7 @@ var (
 	errPeriodRequired     = httpx.Validation("Plan period cannot be empty")
 	errWrongPeriod        = httpx.Validation("Wrong plan period")
 	errPending            = httpx.Conflict("You have an unpaid or pending order, please try again later or cancel it")
+	errSpendRestricted    = httpx.Forbidden("Unable to process at this time")
 	errDepositMin         = httpx.Validation("Failed to create order, deposit amount must be greater than 0")
 	errDepositMax         = httpx.Validation("Deposit amount too large, please contact the administrator")
 	errPlanNotExist       = httpx.BadRequest("Subscription plan does not exist")

@@ -276,14 +276,14 @@ func TestDetailUpdateInviter(t *testing.T) {
 		}
 
 		// 修改：没有传的字段不变，null 清空
-		err = e.Update(ctx, admin.ID, u.ID, UpdateInput{Email: ptr(" New@x.com "), Password: ptr("newpass123"), IsStaff: ptr(1),
+		err = e.Update(ctx, admin.ID, u.ID, UpdateInput{Email: ptr(" New@x.com "), Password: ptr("newpass123"), IsStaff: ptr(1), SpendRestricted: ptr(1),
 			CommissionRate: httpx.Optional[int64]{Set: true}, TelegramID: httpx.Optional[int64]{Set: true}, Remarks: httpx.Some("备注")})
 		if err != nil {
 			t.Fatal(err)
 		}
 		var got model.User
 		e.reload(t, &got, u.ID)
-		if got.Email != "New@x.com" || got.Balance != 500 || got.IsStaff != 1 || got.CommissionRate != nil || got.TelegramID != nil ||
+		if got.Email != "New@x.com" || got.Balance != 500 || got.IsStaff != 1 || got.SpendRestricted != 1 || got.CommissionRate != nil || got.TelegramID != nil ||
 			got.Remarks == nil || *got.Remarks != "备注" || got.PasswordAlgo != nil || !util.VerifyPassword("", "", "newpass123", got.Password) {
 			t.Fatalf("修改结果错误：%+v", got)
 		}
@@ -297,11 +297,22 @@ func TestDetailUpdateInviter(t *testing.T) {
 			{UpdateInput{CommissionRate: httpx.Some(int64(101))}, errInvalid},
 			{UpdateInput{Discount: httpx.Some(int64(-1))}, errInvalid},
 			{UpdateInput{Banned: ptr(2)}, errInvalid},
+			{UpdateInput{SpendRestricted: ptr(2)}, errInvalid},
 			{UpdateInput{CommissionType: ptr(3)}, errInvalid},
 			{UpdateInput{TelegramID: httpx.Some(int64(1))}, errInvalid},
 		}
 		for _, c := range cases {
 			wantErr(t, e.Update(ctx, admin.ID, u.ID, c.in), c.want)
+		}
+		if d, err := e.Get(ctx, u.ID, ""); err != nil || d.SpendRestricted != 1 {
+			t.Fatalf("用户详情没有返回消费限制: %v", err)
+		}
+		if err := e.Update(ctx, admin.ID, u.ID, UpdateInput{SpendRestricted: ptr(0)}); err != nil {
+			t.Fatal(err)
+		}
+		e.reload(t, &got, u.ID)
+		if got.SpendRestricted != 0 || got.IsStaff != 1 {
+			t.Fatal("解除消费限制不应改变员工身份")
 		}
 		wantErr(t, e.Update(ctx, admin.ID, admin.ID, UpdateInput{Banned: ptr(1)}), errSelf)
 		wantErr(t, e.Update(ctx, admin.ID, admin.ID, UpdateInput{IsAdmin: ptr(0)}), errSelf)

@@ -126,6 +126,9 @@ func (s *Service) Create(ctx context.Context, userID int64, in CreateInput) (str
 		if err != nil {
 			return err
 		}
+		if u.SpendRestricted != 0 {
+			return errSpendRestricted
+		}
 		if pending, err := hasUnfinished(tx, userID); err != nil {
 			return err
 		} else if pending {

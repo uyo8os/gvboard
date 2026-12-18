@@ -173,6 +173,7 @@ func TestOrder(t *testing.T) {
 				"升级折抵":      testUpgrade,
 				"重置包与一次性":   testResetAndOnetime,
 				"购买限制":      testRestrictions,
+				"消费限制":      testConsumptionRestriction,
 				"优惠券":       testCoupon,
 				"并发":        testConcurrency,
 				"超时取消与幂等":   testTimeoutAndIdempotent,
@@ -187,6 +188,68 @@ func TestOrder(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (e *env) restrictConsumption(t *testing.T, uid int64, value int) {
+	t.Helper()
+	if err := e.DB.Model(&model.User{}).Where("id = ?", uid).Update("consumption_restricted", value).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testConsumptionRestriction(t *testing.T, e *env) {
+	ctx := context.Background()
+	u := e.user(t, "limited@x.com", 5000)
+	p := e.plan(t, "A", func(p *model.Plan) { p.ResetPrice = ptr(int64(200)) })
+	other := e.plan(t, "B", nil)
+	no, err := e.Create(ctx, u.ID, CreateInput{PlanID: p.ID, Period: PeriodMonth})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.restrictConsumption(t, u.ID, 1)
+	// 受限前创建的订单仍可结算、开通。
+	if _, err := e.Checkout(ctx, u.ID, no, PayInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Handle(ctx, no); err != nil {
+		t.Fatal(err)
+	}
+	o := e.order(t, no)
+	if o.SubscriptionID == nil || o.Status != model.OrderStatusCompleted {
+		t.Fatalf("已有订单未完成: %+v", o)
+	}
+	sid := *o.SubscriptionID
+	for _, in := range []CreateInput{
+		{PlanID: p.ID, Period: PeriodMonth},
+		{PlanID: p.ID, Period: PeriodMonth, SubscriptionID: sid},
+		{PlanID: p.ID, Period: PeriodMonth, SubscriptionID: sid, Immediate: true},
+		{PlanID: other.ID, Period: PeriodMonth, SubscriptionID: sid},
+		{PlanID: p.ID, Period: PeriodReset, SubscriptionID: sid},
+		{Period: PeriodDeposit, DepositAmount: 1000},
+	} {
+		_, err := e.Create(ctx, u.ID, in)
+		wantErr(t, err, errSpendRestricted)
+	}
+	if list, err := e.List(ctx, u.ID, nil); err != nil || len(list) != 1 || e.balance(t, u.ID) != 4000 || len(e.balanceLogs(t, u.ID)) != 1 {
+		t.Fatalf("受限下单改变了订单或余额: %v", err)
+	}
+
+	// 后台代建不受限，付款回调仍可开通。
+	assigned, err := e.Assign(ctx, AssignInput{Email: u.Email, PlanID: p.ID, Period: PeriodMonth, SubscriptionID: sid, TotalAmount: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Paid(ctx, assigned, "cb-assigned"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Handle(ctx, assigned); err != nil {
+		t.Fatal(err)
+	}
+	if e.order(t, assigned).Status != model.OrderStatusCompleted {
+		t.Fatal("后台代建订单未完成")
+	}
+	e.restrictConsumption(t, u.ID, 0)
+	e.buy(t, u.ID, CreateInput{PlanID: p.ID, Period: PeriodMonth, SubscriptionID: sid})
 }
 
 func testDeposit(t *testing.T, e *env) {
@@ -218,6 +281,8 @@ func testDeposit(t *testing.T, e *env) {
 	_, err = e.Create(ctx, u.ID, CreateInput{Period: PeriodDeposit, DepositAmount: 1})
 	wantErr(t, err, errPending)
 
+	// 限制前创建的充值订单仍可支付并到账。
+	e.restrictConsumption(t, u.ID, 1)
 	// 未注入在线支付时不可用
 	_, err = e.Checkout(ctx, u.ID, no, PayInput{Method: 1})
 	wantErr(t, err, errPaymentUnavailable)
@@ -230,6 +295,7 @@ func testDeposit(t *testing.T, e *env) {
 	if o := e.order(t, no); o.Status != model.OrderStatusCompleted || *o.CallbackNo != "cb-1" || o.PaidAt == nil {
 		t.Errorf("充值订单开通后状态不正确: %+v", o)
 	}
+	e.restrictConsumption(t, u.ID, 0)
 	if b := e.balance(t, u.ID); b != 1100 {
 		t.Errorf("充值 10 元赠送 1 元后余额应为 1100，实际 %d", b)
 	}
@@ -1045,6 +1111,11 @@ func testHTTP(t *testing.T, e *env) {
 	if w := do("GET", "/api/t1/user/plans/abc", "", userTok); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("非法套餐 ID 应返回 422，实际 %d", w.Code)
 	}
+	e.restrictConsumption(t, normal.ID, 1)
+	if w := do("POST", "/api/t1/user/orders", `{"plan_id":0,"period":"deposit","deposit_amount":1000}`, userTok); w.Code != http.StatusForbidden || (!strings.Contains(w.Body.String(), "暂时无法处理") && !strings.Contains(w.Body.String(), "Unable to process at this time")) {
+		t.Fatalf("受限下单应仅提示暂时无法处理: %d %s", w.Code, w.Body)
+	}
+	e.restrictConsumption(t, normal.ID, 0)
 	w := do("POST", "/api/t1/user/orders", fmt.Sprintf(`{"plan_id":%d,"period":"month_price"}`, p.ID), userTok)
 	if w.Code != 200 {
 		t.Fatalf("下单接口失败: %d %s", w.Code, w.Body)

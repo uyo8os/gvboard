@@ -75,6 +75,10 @@ func (s *Service) renewOne(ctx context.Context, subID int64) (*model.Order, erro
 		if err != nil {
 			return errRenewSkipped
 		}
+		// 消费限制仅暂停续费，保留订阅原有的自动续费设置。
+		if u.SpendRestricted != 0 {
+			return errRenewSkipped
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&sub, subID).Error; err != nil {
 			return errRenewSkipped
 		}

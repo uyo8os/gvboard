@@ -25,6 +25,7 @@ type User struct {
 	IsAdmin           int     `gorm:"column:is_admin" json:"is_admin"`
 	LastLoginAt       *int64  `gorm:"column:last_login_at" json:"last_login_at"`
 	IsStaff           int     `gorm:"column:is_staff" json:"is_staff"`
+	SpendRestricted   int     `gorm:"column:consumption_restricted" json:"-"`
 	LastLoginIP       *int64  `gorm:"column:last_login_ip" json:"last_login_ip"`
 	UUID              string  `gorm:"column:uuid" json:"uuid"`
 	GroupID           *int64  `gorm:"column:group_id" json:"group_id"`

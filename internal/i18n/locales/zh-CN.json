@@ -122,6 +122,7 @@
     "Failed to create order, deposit amount must be greater than 0": "订单创建失败，充值金额必须大于 0",
     "Deposit amount too large, please contact the administrator": "充值金额过大，请联系管理员",
     "Changing the subscription is not allowed at present, please contact customer service or submit a ticket": "目前不允许更改订阅，请联系客服或提交工单操作",
+    "Unable to process at this time": "暂时无法处理",
     "Notice not found": "公告不存在",
     "Please purchase a plan before opening a ticket": "请先购买套餐",
     "Opening tickets is not allowed at present": "当前套餐不允许发起工单",

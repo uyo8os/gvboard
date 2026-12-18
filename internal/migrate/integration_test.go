@@ -212,11 +212,15 @@ func TestMigrateOriginalMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep := runMigrate(t, db, config.DriverMySQL)
+	var restricted int64
+	if err := db.Model(&model.User{}).Where("consumption_restricted IS NULL OR consumption_restricted <> 0").Count(&restricted).Error; err != nil || restricted != 0 {
+		t.Fatalf("旧用户升级后消费限制应默认关闭: %d %v", restricted, err)
+	}
 	var existing model.Notice
 	if err := db.Where("title = ?", "existing").Take(&existing).Error; err != nil || existing.AutoPopup || existing.PopupInterval != 24 || existing.UpdatedAt != 1 {
 		t.Fatal("旧公告升级后默认关闭，保留更新时间", existing, err)
 	}
-	for _, want := range []string{"v2_user.subscription_limit", "v2_order.subscription_id", "v2_stat_user.subscription_id"} {
+	for _, want := range []string{"v2_user.subscription_limit", "v2_user.consumption_restricted", "v2_order.subscription_id", "v2_stat_user.subscription_id"} {
 		if !strings.Contains(strings.Join(rep.AddedColumns, ","), want) {
 			t.Errorf("应为原表新增列 %s，实际 %v", want, rep.AddedColumns)
 		}

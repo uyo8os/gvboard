@@ -34,7 +34,8 @@ func legacyUser(u *model.User, sub *model.Subscription) gin.H {
 		"id": u.ID, "invite_user_id": u.InviteUserID, "telegram_id": u.TelegramID, "email": u.Email,
 		"balance": u.Balance, "discount": u.Discount, "commission_type": u.CommissionType, "commission_rate": u.CommissionRate,
 		"commission_balance": u.CommissionBalance, "banned": u.Banned, "is_admin": u.IsAdmin, "is_staff": u.IsStaff,
-		"last_login_at": u.LastLoginAt, "last_login_ip": u.LastLoginIP, "remarks": u.Remarks,
+		"consumption_restricted": u.SpendRestricted,
+		"last_login_at":          u.LastLoginAt, "last_login_ip": u.LastLoginIP, "remarks": u.Remarks,
 		"created_at": u.CreatedAt, "updated_at": u.UpdatedAt,
 		"t": 0, "u": 0, "d": 0, "transfer_enable": 0, "device_limit": nil, "uuid": nil, "token": nil,
 		"group_id": nil, "plan_id": nil, "speed_limit": nil, "expired_at": nil, "next_reset_at": nil,
@@ -224,6 +225,10 @@ func (m *Module) validateUserUpdate(in input) error {
 			v.check(f.field, s == "0" || s == "1", f.msg)
 		}
 	}
+	if v.present("consumption_restricted") {
+		s := in.str("consumption_restricted")
+		v.check("consumption_restricted", s == "0" || s == "1", "消费限制格式不正确")
+	}
 	for _, r := range userUpdateRules {
 		v.integer(r.field, r.msg)
 	}
@@ -316,7 +321,10 @@ func (m *Module) adminUserUpdate(c *gin.Context) {
 	for _, f := range []struct {
 		key string
 		dst **int
-	}{{"banned", &acc.Banned}, {"is_admin", &acc.IsAdmin}, {"is_staff", &acc.IsStaff}, {"commission_type", &acc.CommissionType}} {
+	}{
+		{"banned", &acc.Banned}, {"is_admin", &acc.IsAdmin}, {"is_staff", &acc.IsStaff},
+		{"consumption_restricted", &acc.SpendRestricted}, {"commission_type", &acc.CommissionType},
+	} {
 		if n, isInt := in.int(f.key); isInt {
 			v := int(n)
 			*f.dst = &v

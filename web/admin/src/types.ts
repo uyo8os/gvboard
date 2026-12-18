@@ -11,6 +11,7 @@ export interface AdminUser {
   banned: 0 | 1
   is_admin: 0 | 1
   is_staff: 0 | 1
+  consumption_restricted: 0 | 1
   invite_user_id: number | null
   telegram_id: number | null
   remarks: string | null

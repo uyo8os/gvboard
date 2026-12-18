@@ -51,6 +51,7 @@ interface Account {
   banned: boolean
   is_admin: boolean
   is_staff: boolean
+  consumption_restricted: boolean
   remarks: string
 }
 const acc = ref<Account | null>(null)
@@ -78,6 +79,7 @@ async function load() {
       banned: !!u.banned,
       is_admin: !!u.is_admin,
       is_staff: !!u.is_staff,
+      consumption_restricted: !!u.consumption_restricted,
       remarks: u.remarks || '',
     }
     accOrigin = { ...acc.value }
@@ -124,7 +126,7 @@ async function saveAccount() {
   if (a.commission_rate !== o.commission_rate) body.commission_rate = a.commission_rate
   if (a.discount !== o.discount) body.discount = a.discount
   if (a.subscription_limit !== o.subscription_limit) body.subscription_limit = a.subscription_limit
-  for (const k of ['banned', 'is_admin', 'is_staff'] as const) if (a[k] !== o[k]) body[k] = a[k] ? 1 : 0
+  for (const k of ['banned', 'is_admin', 'is_staff', 'consumption_restricted'] as const) if (a[k] !== o[k]) body[k] = a[k] ? 1 : 0
   if (a.remarks !== o.remarks) body.remarks = a.remarks || null
   if (!Object.keys(body).length) {
     message.info('没有修改')
@@ -366,6 +368,7 @@ const commissionTypes = [
               <label class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">账户状态（封禁） <BoolSwitch v-model="acc.banned" /></label>
               <label class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">是否管理员 <BoolSwitch v-model="acc.is_admin" /></label>
               <label class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">是否员工 <BoolSwitch v-model="acc.is_staff" /></label>
+              <label class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">消费限制 <BoolSwitch v-model="acc.consumption_restricted" /></label>
             </div>
             <FormItem label="备注" class="sm:col-span-2"><Textarea v-model="acc.remarks" rows="3" /></FormItem>
             <div class="flex justify-end sm:col-span-2">
