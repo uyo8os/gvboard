@@ -668,8 +668,13 @@ func TestHTTP(t *testing.T) {
 		// 用户端
 		var st Status
 		decode(do("GET", "/api/t1/user/telegram", "", user), &st)
-		if !st.Enabled || st.Username != "gvb_test_bot" || st.Bound || !st.Prefs.NotifyRemind {
+		if !st.Enabled || !st.ShowBind || st.Username != "gvb_test_bot" || st.Bound || !st.Prefs.NotifyRemind {
 			t.Fatalf("状态错误：%+v", st)
+		}
+		e.set(t, map[string]any{"telegram_show_bind": 0})
+		decode(do("GET", "/api/t1/user/telegram", "", user), &st)
+		if st.ShowBind || !st.Enabled || st.Bound {
+			t.Fatalf("隐藏入口不应改变机器人状态：%+v", st)
 		}
 		var link BindLink
 		decode(do("POST", "/api/t1/user/telegram/bind", "", user), &link)
@@ -680,6 +685,13 @@ func TestHTTP(t *testing.T) {
 		decode(do("GET", "/api/t1/user/telegram", "", user), &st)
 		if st.Prefs.NotifyRemind || !st.Prefs.NotifyOrder {
 			t.Fatalf("偏好未保存：%+v", st.Prefs)
+		}
+		if err := e.DB.Model(normal).Update("telegram_id", 667788).Error; err != nil {
+			t.Fatal(err)
+		}
+		decode(do("GET", "/api/t1/user/telegram", "", user), &st)
+		if st.ShowBind || !st.Enabled || !st.Bound || st.Prefs.NotifyRemind {
+			t.Fatalf("已绑定用户也应隐藏入口，保留原绑定与通知偏好：%+v", st)
 		}
 		if w := do("GET", "/api/t1/user/telegram", "", nil); w.Code != http.StatusUnauthorized && w.Code != http.StatusForbidden {
 			t.Fatalf("未登录应拒绝，实际 %d", w.Code)

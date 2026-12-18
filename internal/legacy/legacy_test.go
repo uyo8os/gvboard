@@ -717,8 +717,13 @@ func testMisc(t *testing.T, e *env) {
 	// Telegram 未开启、配置
 	wantMsg(t, e.get("/api/v1/user/telegram/getBotInfo", token), http.StatusInternalServerError, e.zh("Telegram bot is not enabled"))
 	cfg := e.get("/api/v1/user/comm/config", token).obj(t)
-	if m, _ := cfg["withdraw_methods"].([]any); cfg["currency"] != "CNY" || cfg["is_telegram"] != float64(0) || len(m) != 3 || cfg["stripe_pk"] != nil {
+	if m, _ := cfg["withdraw_methods"].([]any); cfg["currency"] != "CNY" || cfg["is_telegram"] != float64(0) || cfg["telegram_show_bind"] != float64(1) || len(m) != 3 || cfg["stripe_pk"] != nil {
 		t.Errorf("用户端配置不正确: %v", cfg)
+	}
+
+	e.set(map[string]any{"telegram_show_bind": 0})
+	if cfg := e.get("/api/v1/user/comm/config", token).obj(t); cfg["telegram_show_bind"] != float64(0) {
+		t.Fatal("兼容接口应返回关闭的绑定入口开关")
 	}
 
 	// 知识库：列表为 {分类: [文章]}，保持排序；文章中的订阅变量按主订阅替换

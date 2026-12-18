@@ -345,6 +345,7 @@ var defs = []Def{
 	{Key: "telegram_topic_alert", Type: TypeInt, Default: 0, Group: GroupTelegram, Validate: intRange(0, 1<<31-1)},
 	{Key: "telegram_topic_daily", Type: TypeInt, Default: 0, Group: GroupTelegram, Validate: intRange(0, 1<<31-1)},
 	{Key: "telegram_daily_report", Type: TypeBool, Default: 1, Group: GroupTelegram},
+	{Key: "telegram_show_bind", Type: TypeBool, Default: 1, Group: GroupTelegram},
 
 	// App
 	{Key: "windows_version", Type: TypeString, Default: "", Group: GroupApp},

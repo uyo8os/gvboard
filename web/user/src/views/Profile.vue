@@ -104,7 +104,7 @@ async function bindTelegram() {
     clearInterval(tgTimer)
     tgTimer = window.setInterval(async () => {
       await loadTelegram()
-      if (tg.value?.bound || Date.now() > until) {
+      if (tg.value?.bound || tg.value?.show_bind === false || Date.now() > until) {
         clearInterval(tgTimer)
         if (tg.value?.bound) {
           toast('success', t('profile.telegramBound'))
@@ -202,7 +202,7 @@ onUnmounted(() => clearInterval(tgTimer))
         </form>
       </Card>
 
-      <Card v-if="tg?.enabled">
+      <Card v-if="tg?.enabled && tg.show_bind !== false">
         <CardHeader>
           <CardTitle class="flex items-center gap-2 text-base"><SendIcon class="size-4" />{{ t('profile.telegram') }}</CardTitle>
           <CardAction>

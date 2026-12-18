@@ -89,6 +89,7 @@ const same = (a: Value, b: Value) => JSON.stringify(a ?? null) === JSON.stringif
 
 const currentKeys = computed(() => {
   const g = configGroups.find((x) => x.name === tab.value)
+  if (g?.name === 'telegram') return [...keysOf(g), 'telegram_show_bind']
   if (g) return keysOf(g)
   if (tab.value === 'templates') return templates.value.map((t) => t.setting_key)
   return []
@@ -370,6 +371,10 @@ onMounted(load)
                   一键设置
                 </Button>
               </div>
+            </FieldRow>
+
+            <FieldRow v-if="g.name === 'telegram'" label="显示绑定功能" help="是否在用户中心显示绑定 Telegram 的入口。">
+              <BoolSwitch :model-value="numVal('telegram_show_bind')" @update:model-value="(v) => set('telegram_show_bind', Number(v))" />
             </FieldRow>
 
             <FieldRow label="">

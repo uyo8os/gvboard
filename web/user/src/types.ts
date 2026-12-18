@@ -393,6 +393,7 @@ export interface ServerView {
 
 export interface TelegramStatus {
   enabled: boolean
+  show_bind?: boolean
   username: string
   bound: boolean
   discuss_link: string

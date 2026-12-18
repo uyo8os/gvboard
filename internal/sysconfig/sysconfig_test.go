@@ -101,6 +101,18 @@ func TestFetchSave(t *testing.T) {
 		if all["site"]["app_name"] != "Gvboard" || fmt.Sprint(all["gvboard"]["subscription_limit"]) != "5" {
 			t.Errorf("默认值错误：%v %v", all["site"]["app_name"], all["gvboard"]["subscription_limit"])
 		}
+		if fmt.Sprint(all["telegram"]["telegram_show_bind"]) != "1" {
+			t.Fatal("Telegram 绑定入口默认应显示")
+		}
+		for _, value := range []int{0, 1} {
+			if err := e.Save(ctx, map[string]any{"telegram_show_bind": value}); err != nil {
+				t.Fatal(err)
+			}
+			tg, err := e.Fetch("telegram")
+			if err != nil || fmt.Sprint(tg["telegram"]["telegram_show_bind"]) != fmt.Sprint(value) {
+				t.Fatalf("Telegram 绑定入口保存失败: %d %v", value, err)
+			}
+		}
 		one, err := e.Fetch("email")
 		if err != nil || len(one) != 1 || len(one["email"]) != 9 {
 			t.Fatalf("按分组获取错误：%v %v", one, err)

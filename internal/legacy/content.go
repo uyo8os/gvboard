@@ -225,6 +225,7 @@ func (m *Module) botInfo(c *gin.Context) {
 func (m *Module) userConfig(c *gin.Context) {
 	ok(c, gin.H{
 		"is_telegram":                    m.flag("telegram_bot_enable"),
+		"telegram_show_bind":             m.flag("telegram_show_bind"),
 		"telegram_discuss_link":          m.setting("telegram_discuss_link"),
 		"stripe_pk":                      m.setting("stripe_pk_live"),
 		"withdraw_methods":               m.Settings.Strings("commission_withdraw_method"),

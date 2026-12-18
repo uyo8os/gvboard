@@ -23,7 +23,8 @@ var errApply = httpx.BadRequest("Telegram request failed: :reason")
 // Status 用户中心的 Telegram 信息。
 type Status struct {
 	Enabled     bool   `json:"enabled"`
-	Username    string `json:"username"` // 机器人用户名，获取失败时为空
+	ShowBind    bool   `json:"show_bind"` // 用户中心是否显示 Telegram 绑定与通知设置
+	Username    string `json:"username"`  // 机器人用户名，获取失败时为空
 	Bound       bool   `json:"bound"`
 	DiscussLink string `json:"discuss_link"`
 	Prefs       Prefs  `json:"prefs"`
@@ -64,7 +65,7 @@ func (s *Service) Status(ctx context.Context, userID int64) (*Status, error) {
 		return nil, err
 	}
 	st := &Status{
-		Enabled: s.Enabled(), Bound: u.TelegramID != nil,
+		Enabled: s.Enabled(), ShowBind: s.Settings.Bool("telegram_show_bind"), Bound: u.TelegramID != nil,
 		DiscussLink: s.Settings.String("telegram_discuss_link"),
 		Prefs:       Prefs{NotifyOrder: p.NotifyOrder != 0, NotifyTicket: p.NotifyTicket != 0, NotifyRemind: p.NotifyRemind != 0},
 	}
