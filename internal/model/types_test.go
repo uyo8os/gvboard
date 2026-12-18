@@ -3,8 +3,30 @@ package model
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+// PostgreSQL 把 tinyint 映射为 smallint。直接验证 pgx 的二进制编码，避免 MySQL 隐式转换掩盖类型错误。
+func TestNoticeAutoPopup(t *testing.T) {
+	codec := pgtype.NewMap()
+	for _, n := range []Notice{{}, {AutoPopup: true}} {
+		raw, err := codec.Encode(pgtype.Int2OID, pgtype.BinaryFormatCode, n.AutoPopup, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Notice
+		if err := codec.Scan(pgtype.Int2OID, pgtype.BinaryFormatCode, raw, &got.AutoPopup); err != nil || got.AutoPopup != n.AutoPopup {
+			t.Fatalf("auto_popup 往返失败: %v -> %v, %v", n.AutoPopup, got.AutoPopup, err)
+		}
+		data, err := json.Marshal(got.AutoPopup)
+		if err != nil || string(data) != strconv.FormatBool(bool(n.AutoPopup)) {
+			t.Fatalf("auto_popup 应返回布尔值: %s, %v", data, err)
+		}
+	}
+}
 
 func TestIntListScan(t *testing.T) {
 	cases := []struct {

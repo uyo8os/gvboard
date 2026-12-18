@@ -10,6 +10,25 @@ import (
 	"time"
 )
 
+// IntBool 在数据库中存为 0/1，在 JSON 中保持布尔值。
+type IntBool bool
+
+func (b IntBool) Value() (driver.Value, error) {
+	if b {
+		return int64(1), nil
+	}
+	return int64(0), nil
+}
+
+func (b *IntBool) Scan(src any) error {
+	v, err := driver.Bool.ConvertValue(src)
+	if err != nil {
+		return err
+	}
+	*b = IntBool(v.(bool))
+	return nil
+}
+
 // 原项目用 Laravel 的 array 转换把数组/对象以 JSON 文本存在 varchar/text 列中。
 // 以下类型负责兼容这种存储方式。
 

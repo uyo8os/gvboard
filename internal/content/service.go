@@ -182,7 +182,7 @@ func (s *Service) SaveNotice(ctx context.Context, id int64, in NoticeInput) (*mo
 		columns = append(columns, "show")
 	}
 	if in.AutoPopup != nil {
-		n.AutoPopup = *in.AutoPopup
+		n.AutoPopup = model.IntBool(*in.AutoPopup)
 		columns = append(columns, "auto_popup")
 	}
 	if in.PopupInterval != nil {

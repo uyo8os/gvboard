@@ -674,8 +674,9 @@ func testMisc(t *testing.T, e *env) {
 	}
 
 	// 公告：参数 pageSize，详情不存在时 404
-	e.db.Create(&model.Notice{Title: "n1", Content: "c", Show: 1})
-	e.db.Create(&model.Notice{Title: "n2", Content: "c", Show: 0})
+	if err := e.db.Create(&[]model.Notice{{Title: "n1", Content: "c", Show: 1}, {Title: "n2", Content: "c", Show: 0}}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if r := e.get("/api/v1/user/notice/fetch?pageSize=1", token); len(r.list(t)) != 1 || r.body["total"] != float64(1) {
 		t.Errorf("公告列表不正确: %s", r.raw)
 	}

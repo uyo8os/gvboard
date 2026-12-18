@@ -8,7 +8,7 @@ type Notice struct {
 	Show          int     `gorm:"column:show" json:"show"`
 	ImgURL        *string `gorm:"column:img_url" json:"img_url"`
 	Tags          StrList `gorm:"column:tags" json:"tags"`
-	AutoPopup     bool    `gorm:"column:auto_popup" json:"auto_popup"`
+	AutoPopup     IntBool `gorm:"column:auto_popup" json:"auto_popup"`
 	PopupInterval int64   `gorm:"column:popup_interval;default:24" json:"popup_interval"`
 	CreatedAt     int64   `gorm:"column:created_at;autoCreateTime" json:"created_at"`
 	UpdatedAt     int64   `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`
