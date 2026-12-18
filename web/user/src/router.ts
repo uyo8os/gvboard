@@ -43,7 +43,7 @@ const pages: RouteRecordRaw[] = [
   { path: '/plans', component: () => import('./views/Plans.vue'), meta: { nav: 'plans' } },
   { path: '/plans/:id(\\d+)', component: () => import('./views/PlanCheckout.vue'), meta: { nav: 'plans' } },
   { path: '/orders', component: () => import('./views/Orders.vue'), meta: { nav: 'orders' } },
-  // 支付网关回跳地址固定为 /#/order/{trade_no}
+  // 内置用户端由服务端将 /payment?trade_no=... 转到此订单详情页
   { path: '/order/:trade_no', component: () => import('./views/OrderDetail.vue'), meta: { nav: 'orders' } },
   { path: '/wallet', component: () => import('./views/Wallet.vue'), meta: { nav: 'wallet' } },
   { path: '/invite', component: () => import('./views/Invite.vue'), meta: { nav: 'invite' } },

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -180,7 +181,7 @@ func (s *Service) Pay(ctx context.Context, o *model.Order, in order.PayInput) (i
 	if base == "" {
 		base = site
 	}
-	po.ReturnURL = base + "/#/order/" + o.TradeNo
+	po.ReturnURL = base + "/payment?trade_no=" + url.QueryEscape(o.TradeNo)
 
 	res, err := g.Pay(s.env(ctx, &p), po)
 	if err != nil {

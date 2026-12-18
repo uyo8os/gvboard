@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
-	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -154,10 +153,6 @@ func (coinPayments) Form() Form {
 }
 
 func (coinPayments) Pay(e *Env, o *Order) (*Result, error) {
-	var success string
-	if u, err := url.Parse(o.ReturnURL); err == nil {
-		success = fmt.Sprintf("%s://%s", u.Scheme, u.Host)
-	}
 	q := encodeQuery([]pair{
 		{"cmd", "_pay_simple"},
 		{"reset", "1"},
@@ -167,7 +162,7 @@ func (coinPayments) Pay(e *Env, o *Order) (*Result, error) {
 		{"want_shipping", "0"},
 		{"currency", e.Config.Str("coinpayments_currency")},
 		{"amountf", numberFormat2(o.TotalAmount)},
-		{"success_url", success},
+		{"success_url", o.ReturnURL},
 		{"cancel_url", o.ReturnURL},
 		{"ipn_url", o.NotifyURL},
 	})

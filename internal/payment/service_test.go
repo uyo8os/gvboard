@@ -147,7 +147,7 @@ func testCheckout(t *testing.T, e *svcEnv) {
 	}
 	q, _ := url.ParseQuery(strings.SplitN(res.Data.(string), "?", 2)[1])
 	if q.Get("money") != "11.06" || q.Get("notify_url") != "https://cb.example.com/api/t1/payment/notify/EPay/"+p.UUID ||
-		q.Get("return_url") != "https://web.example.com/#/order/"+o.TradeNo {
+		q.Get("return_url") != "https://web.example.com/payment?trade_no="+o.TradeNo {
 		t.Errorf("支付参数不正确: %v", q)
 	}
 	e.reload(t, &o)
@@ -172,8 +172,18 @@ func testCheckout(t *testing.T, e *svcEnv) {
 	e.reload(t, &o)
 	q, _ = url.ParseQuery(strings.SplitN(res.Data.(string), "?", 2)[1])
 	if o.HandlingAmount != nil || q.Get("money") != "10" || q.Get("notify_url") != "https://api.example.com/api/t1/payment/notify/EPay/none0001" ||
-		q.Get("return_url") != "https://api.example.com/#/order/"+o.TradeNo {
+		q.Get("return_url") != "https://api.example.com/payment?trade_no="+o.TradeNo {
 		t.Errorf("无手续费 / 无 Origin 时: %v %v", o.HandlingAmount, q)
+	}
+
+	// Telegram 等没有浏览器请求的结算，回到配置的用户端地址。
+	res, err = e.Orders.Checkout(ctx, u.ID, o.TradeNo, order.PayInput{Method: p3.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := url.Parse(res.Data.(string))
+	if err != nil || link.Query().Get("return_url") != "https://site.example.com/payment?trade_no="+o.TradeNo {
+		t.Fatalf("无请求时的支付回跳错误: %v %v", res.Data, err)
 	}
 
 	// 用户端支付方式列表：只含启用的，按 sort 排序（NULL 在前）
@@ -303,6 +313,10 @@ func testNotify(t *testing.T, e *svcEnv) {
 		t.Fatal(err)
 	}
 	link, _ := url.Parse(res.Data.(string))
+	wantReturn := "http://api.example.com/payment?trade_no=" + o5.TradeNo
+	if link.Query().Get("success_url") != wantReturn || link.Query().Get("cancel_url") != wantReturn {
+		t.Fatalf("CoinPayments 成功和取消时都应回到订单页: %v", link)
+	}
 	amountf := link.Query().Get("amountf")
 	if amountf != "10.56" {
 		t.Fatalf("付款链接金额应包含手续费: %s", amountf)

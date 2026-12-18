@@ -1,6 +1,7 @@
 // Package web 不分离部署（server.mode=all）时托管前端页面（决策 D59、D60）：
 //
 //	GET /                     当前用户端主题的页面
+//	GET /payment?trade_no=... 支付回跳到内置主题订单详情页
 //	GET /<文件>               当前主题的静态文件（theme.json、index.html 与隐藏文件除外）
 //	GET /{安全路径}            跳转到 /{安全路径}/
 //	GET /{安全路径}/           管理端页面
@@ -98,6 +99,19 @@ func (m *Module) fallback(c *gin.Context) bool {
 	}
 	if m.safeModeBlocked(c) {
 		return false
+	}
+	if p == "/payment" {
+		// 内置主题使用 Hash 路由。易支付追加的 trade_no 是网关流水号，out_trade_no 才是站内订单号。
+		tradeNo := strings.TrimSpace(c.Query("out_trade_no"))
+		if tradeNo == "" {
+			tradeNo = strings.TrimSpace(c.Query("trade_no"))
+		}
+		if tradeNo == "" {
+			return false
+		}
+		c.Header("Cache-Control", "no-store")
+		c.Redirect(http.StatusFound, "/#/order/"+url.PathEscape(tradeNo))
+		return true
 	}
 	if p == "/" {
 		m.userIndex(c)

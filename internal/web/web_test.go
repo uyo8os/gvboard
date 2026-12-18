@@ -150,6 +150,23 @@ func TestAdminSide(t *testing.T) {
 	}
 }
 
+func TestPaymentReturn(t *testing.T) {
+	r := newRouter(t, config.ModeAll, nil)
+	for _, query := range []string{
+		"trade_no=LOCAL",
+		"trade_no=GATEWAY&out_trade_no=LOCAL&sign=test",
+		"trade_no=LOCAL&trade_no=GATEWAY&out_trade_no=LOCAL",
+	} {
+		w := get(r, "GET", "/payment?"+query, "")
+		if w.Code != http.StatusFound || w.Header().Get("Location") != "/#/order/LOCAL" || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("内置主题支付回跳失败：%d %v", w.Code, w.Header())
+		}
+	}
+	if w := get(r, "GET", "/payment?trade_no=", ""); w.Code != http.StatusNotFound {
+		t.Errorf("空订单号应 404，实际 %d", w.Code)
+	}
+}
+
 func TestSafeMode(t *testing.T) {
 	r := newRouter(t, config.ModeAll, map[string]any{"safe_mode_enable": int64(1)})
 	for _, host := range []string{"shop.example.com", "SHOP.example.com:443"} {
@@ -157,7 +174,7 @@ func TestSafeMode(t *testing.T) {
 			t.Fatalf("站点域名 %s 应可访问，实际 %d", host, w.Code)
 		}
 	}
-	for _, p := range []string{"/", "/assets/app-1a2b.js"} {
+	for _, p := range []string{"/", "/payment?trade_no=LOCAL", "/assets/app-1a2b.js"} {
 		if w := get(r, "GET", p, "1.2.3.4"); w.Code != http.StatusNotFound {
 			t.Fatalf("其它域名访问 %s 应 404，实际 %d", p, w.Code)
 		}
@@ -169,7 +186,7 @@ func TestSafeMode(t *testing.T) {
 
 func TestSeparated(t *testing.T) {
 	r := newRouter(t, config.ModeAPI, nil)
-	for _, p := range []string{"/", "/assets/app-1a2b.js", "/" + secure, "/" + secure + "/"} {
+	for _, p := range []string{"/", "/payment?trade_no=LOCAL", "/assets/app-1a2b.js", "/" + secure, "/" + secure + "/"} {
 		if w := get(r, "GET", p, ""); w.Code != http.StatusNotFound {
 			t.Errorf("分离模式下 %s 应 404，实际 %d", p, w.Code)
 		}
