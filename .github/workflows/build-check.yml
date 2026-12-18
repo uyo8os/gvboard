@@ -1,0 +1,103 @@
+name: Build check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: gvb_ci_pass
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -pgvb_ci_pass"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: gvb_ci_pass
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      GVB_TEST_MYSQL_DSN: root:gvb_ci_pass@tcp(127.0.0.1:3306)/?charset=utf8mb4&parseTime=true
+      GVB_TEST_PG_DSN: postgres://postgres:gvb_ci_pass@127.0.0.1:5432/postgres?sslmode=disable
+      GVB_TEST_REDIS_ADDR: 127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -p 1 ./...
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: 构建管理端和用户端的全部主题
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm run check:fingerprint
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 交叉编译
+        env:
+          CGO_ENABLED: "0"
+          GOFLAGS: -buildvcs=false
+        run: |
+          BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          LDFLAGS="-s -w -X gvboard/internal/cli.BuildTime=${BUILD_TIME}"
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; do
+            os=${target%/*}; arch=${target#*/}
+            name="gvboard_${os}_${arch}"
+            ext=""; [ "$os" = windows ] && ext=".exe"
+            mkdir -p "out/${name}"
+            GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$LDFLAGS" -o "out/${name}/gvboard${ext}" ./cmd/gvboard
+            if [ "$os" = windows ]; then
+              (cd "out/${name}" && zip -q "../../dist/${name}.zip" "gvboard${ext}")
+            else
+              tar -C "out/${name}" -czf "dist/${name}.tar.gz" gvboard
+            fi
+          done
+      - name: 检查安装脚本与校验和
+        run: |
+          sed "s#__GVB_REPO__#${GITHUB_REPOSITORY}#g" deploy/install.sh > dist/install.sh
+          bash -n dist/install.sh
+          cd dist
+          sha256sum gvboard_* > sha256sums.txt
+          sha256sum -c sha256sums.txt
+      - name: 运行 Linux amd64 构建产物
+        run: |
+          tar -xzf dist/gvboard_linux_amd64.tar.gz -C "$RUNNER_TEMP" gvboard
+          "$RUNNER_TEMP/gvboard" version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gvboard-build-check
+          path: dist/*
+          if-no-files-found: error
