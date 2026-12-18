@@ -213,6 +213,12 @@ export const configGroups: ConfigGroup[] = [
         help: '请选择工单的状态。',
         options: sel([0, '完全开放工单'], [1, '仅限有付费订单用户'], [2, '完全禁止工单']),
       },
+      { key: 'ticket_image_upload_enable', label: '开启工单图片上传', kind: 'switch', help: '允许用户在新建和回复工单时上传图片，由面板转发到图床。' },
+      { key: 'ticket_image_upload_api_url', label: '图床 API URL', kind: 'text', showIf: 'ticket_image_upload_enable', help: '填写 cpng 的 HTTPS 公网上传地址，使用 443 端口。', placeholder: 'https://img.example.com/api/upload' },
+      { key: 'ticket_image_upload_token', label: '图床 Token', kind: 'password', showIf: 'ticket_image_upload_enable', help: '填写 cpng 后台生成的上传 Token，开启时必填。' },
+      { key: 'ticket_image_upload_max_file_size', label: '最大文件大小（字节）', kind: 'int', showIf: 'ticket_image_upload_enable', help: '单张上限 5242880 字节（5 MB），不得超过 cpng 的设置。' },
+      { key: 'ticket_image_upload_allowed_types', label: '允许的图片类型', kind: 'tags', showIf: 'ticket_image_upload_enable', help: '按逗号或回车添加 MIME 类型。留空允许 image/jpeg、image/png。' },
+      { key: 'ticket_image_upload_response_field', label: '图片地址响应字段', kind: 'text', showIf: 'ticket_image_upload_enable', help: 'cpng 默认使用 url，也支持 data.url 等路径。', placeholder: 'url' },
     ],
   },
   {

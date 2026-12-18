@@ -240,6 +240,50 @@ func lockUser(tx *gorm.DB, userID int64) error {
 	return err
 }
 
+// 图片上传也要检查对应的工单权限，网络请求不占用工单事务。
+func (s *Service) checkCreate(db *gorm.DB, userID int64) error {
+	var open int64
+	if err := db.Model(&model.Ticket{}).Where("user_id = ? AND status = ?", userID, model.TicketStatusOpen).
+		Count(&open).Error; err != nil {
+		return err
+	}
+	if open > 0 {
+		return errHasOpen
+	}
+	switch s.Settings.Int("ticket_status") {
+	case 0:
+	case 1:
+		var paid int64
+		if err := db.Model(&model.Order{}).Where("user_id = ? AND status IN ?", userID,
+			[]int{model.OrderStatusCompleted, model.OrderStatusDiscounted}).Limit(1).Count(&paid).Error; err != nil {
+			return err
+		}
+		if paid == 0 {
+			return errNeedOrder
+		}
+	case 2:
+		return errForbidden
+	default:
+		return errUnknownStatus
+	}
+	return nil
+}
+
+func checkReply(db *gorm.DB, t *model.Ticket, userID int64) error {
+	if t.Status != model.TicketStatusOpen {
+		return errClosed
+	}
+	var last model.TicketMessage
+	err := db.Where("ticket_id = ?", t.ID).Order("id DESC").Limit(1).Find(&last).Error
+	if err != nil {
+		return err
+	}
+	if last.ID > 0 && last.UserID == userID {
+		return errWaitReply
+	}
+	return nil
+}
+
 // Create 新建工单。同一用户只能有一个未关闭的工单；ticket_status 为 1 时仅限有已完成订单的用户，为 2 时禁止新建。
 func (s *Service) Create(ctx context.Context, userID int64, in CreateInput, ip string) (*model.Ticket, error) {
 	if err := in.validate(); err != nil {
@@ -250,29 +294,8 @@ func (s *Service) Create(ctx context.Context, userID int64, in CreateInput, ip s
 		if err := lockUser(tx, userID); err != nil {
 			return err
 		}
-		var open int64
-		if err := tx.Model(&model.Ticket{}).Where("user_id = ? AND status = ?", userID, model.TicketStatusOpen).
-			Count(&open).Error; err != nil {
+		if err := s.checkCreate(tx, userID); err != nil {
 			return err
-		}
-		if open > 0 {
-			return errHasOpen
-		}
-		switch s.Settings.Int("ticket_status") {
-		case 0:
-		case 1:
-			var paid int64
-			if err := tx.Model(&model.Order{}).Where("user_id = ? AND status IN ?", userID,
-				[]int{model.OrderStatusCompleted, model.OrderStatusDiscounted}).Limit(1).Count(&paid).Error; err != nil {
-				return err
-			}
-			if paid == 0 {
-				return errNeedOrder
-			}
-		case 2:
-			return errForbidden
-		default:
-			return errUnknownStatus
 		}
 		if in.SubscriptionID != nil {
 			if _, err := s.Subscriptions.Find(ctx, tx, userID, *in.SubscriptionID); err != nil {
@@ -303,16 +326,8 @@ func (s *Service) Reply(ctx context.Context, userID, id int64, message, ip strin
 		if t, err = s.find(ctx, tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, userID); err != nil {
 			return err
 		}
-		if t.Status != model.TicketStatusOpen {
-			return errClosed
-		}
-		var last model.TicketMessage
-		err = tx.Where("ticket_id = ?", t.ID).Order("id DESC").Limit(1).Find(&last).Error
-		if err != nil {
+		if err := checkReply(tx, t, userID); err != nil {
 			return err
-		}
-		if last.ID > 0 && last.UserID == userID {
-			return errWaitReply
 		}
 		return s.addMessage(tx, t, userID, message, false)
 	})

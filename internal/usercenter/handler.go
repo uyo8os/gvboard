@@ -115,6 +115,7 @@ func baseURL(c *gin.Context) string { return httpx.BaseURL(c) }
 
 // UserConfig 用户端需要的业务设置（对应原项目 user/comm/config，字段为 Gvboard 自有命名）。
 type UserConfig struct {
+	setting.TicketImageLimits
 	Currency       string `json:"currency"`
 	CurrencySymbol string `json:"currency_symbol"`
 	Withdraw       struct {
@@ -148,6 +149,7 @@ func (m *Module) config(c *gin.Context) {
 	}
 	v.PlanChange = s.Bool("plan_change_enable")
 	v.TicketStatus = s.Int("ticket_status")
+	v.TicketImageLimits = s.TicketImages().TicketImageLimits
 	v.DepositBonus = s.Strings("deposit_bounus")
 	if v.Withdraw.Methods == nil {
 		v.Withdraw.Methods = []string{}

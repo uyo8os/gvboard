@@ -74,6 +74,9 @@ const columns: Column[] = [
 
 // ---------- 详情 ----------
 const sheet = ref(false)
+// 只为 cpng 格式的独立图片行提供链接，不自动请求工单中的外部资源。
+const ticketImage = /^https:\/\/[a-z0-9.-]+(?::443)?\/i\/[0-9a-f]{32}\.(jpg|png)$/i
+
 const current = ref<(Ticket & { messages: TicketMessage[] }) | null>(null)
 const detailLoading = ref(false)
 const text = ref('')
@@ -224,7 +227,13 @@ onUnmounted(() => clearInterval(poll))
                   'rounded-2xl px-4 py-2 text-sm whitespace-pre-wrap break-words',
                   m.is_me ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm bg-muted',
                 ]"
-              >{{ m.message }}</div>
+              >
+                <template v-for="(line, i) in m.message.split('\n')" :key="i">
+                  <br v-if="i" />
+                  <a v-if="ticketImage.test(line)" :href="line" :title="line" target="_blank" rel="noopener noreferrer" class="underline break-all">查看图片（{{ line.split('/')[2] }}）</a>
+                  <template v-else>{{ line }}</template>
+                </template>
+              </div>
               <span class="text-xs text-muted-foreground">{{ m.is_me ? '客服' : '用户' }} · {{ formatTime(m.created_at) }}</span>
             </div>
           </div>

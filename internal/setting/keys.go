@@ -291,6 +291,12 @@ var defs = []Def{
 
 	// 工单
 	{Key: "ticket_status", Type: TypeInt, Default: 0, Group: GroupTicket},
+	{Key: "ticket_image_upload_enable", Type: TypeBool, Default: 0, Group: GroupTicket},
+	{Key: "ticket_image_upload_api_url", Type: TypeString, Default: "", Group: GroupTicket, Secret: true, Validate: validateTicketImageAPI},
+	{Key: "ticket_image_upload_token", Type: TypeString, Default: "", Group: GroupTicket, Secret: true, Validate: validateTicketImageToken},
+	{Key: "ticket_image_upload_max_file_size", Type: TypeInt, Default: 5 << 20, Group: GroupTicket, Validate: validateTicketImageSize},
+	{Key: "ticket_image_upload_allowed_types", Type: TypeStrings, Default: defaultTicketImageTypes, Group: GroupTicket, Validate: validateTicketImageTypes},
+	{Key: "ticket_image_upload_response_field", Type: TypeString, Default: "url", Group: GroupTicket, Validate: validateTicketImageField},
 
 	// 前端
 	{Key: "frontend_theme", Type: TypeString, Default: "default", Group: GroupFrontend},

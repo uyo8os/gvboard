@@ -30,6 +30,8 @@ type Module struct {
 //	GET  {api}/user/tickets              我的工单
 //	GET  {api}/user/tickets/:id          工单详情（含消息）
 //	POST {api}/user/tickets              新建工单，{"subject","level","message","subscription_id"?}
+//	POST {api}/user/tickets/upload       新建工单上传图片
+//	POST {api}/user/tickets/:id/upload   回复工单上传图片
 //	POST {api}/user/tickets/:id/reply    回复，{"message"}
 //	POST {api}/user/tickets/:id/close    关闭
 //	POST {api}/user/withdrawals          佣金提现申请，{"withdraw_method","withdraw_account"}
@@ -45,6 +47,8 @@ func (m *Module) Register(r *server.Router) {
 	u.GET("/tickets", m.list)
 	u.GET("/tickets/:id", m.get)
 	u.POST("/tickets", m.create)
+	u.POST("/tickets/upload", m.upload)
+	u.POST("/tickets/:id/upload", m.upload)
 	u.POST("/tickets/:id/reply", m.reply)
 	u.POST("/tickets/:id/close", m.close)
 	u.POST("/withdrawals", m.withdraw)

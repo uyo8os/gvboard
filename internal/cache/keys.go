@@ -37,6 +37,7 @@ const (
 	KeySubscribeRateIP              KeyName = "subscribe_rate_ip"              // 单 IP 订阅请求次数，唯一值为"IP:窗口序号"
 	KeySubscribeShare               KeyName = "subscribe_share"                // 订阅最近请求的 IP（有序集合，分数为时间），唯一值为订阅 ID
 	KeySubscribeInvalid             KeyName = "subscribe_invalid"              // 无效 token 请求次数，唯一值为日期 YYYYMMDD
+	KeyTicketUpload                 KeyName = "ticket_upload"                  // 用户工单图片上传限频
 	KeyTicketNotify                 KeyName = "ticket_notify"                  // 工单回复邮件通知节流，唯一值为用户 ID（原项目 ticket_sendEmailNotify_）
 	KeyTelegramBind                 KeyName = "telegram_bind"                  // Telegram 一键绑定的一次性码 → 用户 ID
 	KeyTelegramBot                  KeyName = "telegram_bot"                   // 机器人信息（getMe）缓存，唯一值为 token 摘要

@@ -87,6 +87,15 @@ func (s *Service) Save(ctx context.Context, values map[string]any) error {
 	if err := s.validateCaptcha(clean); err != nil {
 		return err
 	}
+	for key := range clean {
+		if !strings.HasPrefix(key, "ticket_image_upload_") {
+			continue
+		}
+		if !s.Settings.TicketImagesReady(clean) {
+			return httpx.Validation("开启工单图片上传前请填写有效的 cpng 图床 API URL 和 Token")
+		}
+		break
+	}
 	mirrorSMTP(clean)
 	return s.Settings.Set(ctx, clean)
 }

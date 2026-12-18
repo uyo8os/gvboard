@@ -455,3 +455,47 @@ func TestHTTP(t *testing.T) {
 		}
 	})
 }
+
+func TestTicketImages(t *testing.T) {
+	eachDriver(t, func(t *testing.T, e *env) {
+		ctx := context.Background()
+		if e.Settings.TicketImages().Enabled {
+			t.Fatal("默认关闭")
+		}
+		for _, invalid := range []map[string]any{
+			{"ticket_image_upload_enable": true},
+			{"ticket_image_upload_api_url": "https://127.0.0.1/api/upload"},
+			{"ticket_image_upload_api_url": "https://img.example.com:1901/api/upload"},
+			{"ticket_image_upload_api_url": "http://img.example.com/api/upload"},
+			{"ticket_image_upload_api_url": "https://img.example.com/api/upload?token=secret"},
+			{"ticket_image_upload_api_url": "https://user@img.example.com/api/upload"},
+			{"ticket_image_upload_api_url": "https://img.example.com/index.php"},
+			{"ticket_image_upload_max_file_size": 5242881},
+			{"ticket_image_upload_allowed_types": "image/png,image/svg+xml"},
+			{"ticket_image_upload_response_field": "data..url"},
+		} {
+			if err := e.Save(ctx, invalid); err == nil {
+				t.Fatalf("accepted %v", invalid)
+			}
+		}
+		if err := e.Save(ctx, map[string]any{"ticket_image_upload_api_url": "https://img.example.com/api/upload", "ticket_image_upload_token": "fake", "ticket_image_upload_allowed_types": "image/PNG,image/jpeg", "ticket_image_upload_response_field": "data.url"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Save(ctx, map[string]any{"ticket_image_upload_enable": 1, "ticket_image_upload_max_file_size": nil}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Save(ctx, map[string]any{"ticket_image_upload_token": ""}); err == nil {
+			t.Fatal("开启时不应允许清空 token")
+		}
+		if err := e.Settings.Load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		cfg := e.Settings.TicketImages()
+		if !cfg.Enabled || cfg.MaxFileSize != 5<<20 || cfg.ResponseField != "data.url" || cfg.Token != "fake" || strings.Join(cfg.AllowedTypes, ",") != "image/png,image/jpeg" {
+			t.Fatal("图床设置未生效")
+		}
+		if err := e.Save(ctx, map[string]any{"ticket_image_upload_enable": 0, "ticket_image_upload_token": ""}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

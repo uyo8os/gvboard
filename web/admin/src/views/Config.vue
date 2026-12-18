@@ -337,6 +337,7 @@ onMounted(load)
               </div>
               <Input
                 v-else
+                :type="f.key === 'ticket_image_upload_token' ? 'password' : 'text'"
                 :class="f.kind === 'password' ? 'font-mono' : ''"
                 autocomplete="off"
                 spellcheck="false"

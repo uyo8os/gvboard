@@ -425,7 +425,14 @@ func testHTTP(t *testing.T, s *Service) {
 	if w := do("GET", "/api/t1/user/config", "", ""); w.Code != http.StatusUnauthorized {
 		t.Errorf("用户配置未登录应返回 401，实际 %d", w.Code)
 	}
+	if err := s.Settings.Set(ctx, map[string]any{"ticket_image_upload_enable": 1, "ticket_image_upload_api_url": "https://cpng.example.com/api/upload", "ticket_image_upload_token": "hidden-ticket-token", "ticket_image_upload_allowed_types": "image/png"}); err != nil {
+		t.Fatal(err)
+	}
 	w = do("GET", "/api/t1/user/config", "", token)
+	if strings.Contains(w.Body.String(), "hidden-ticket-token") || strings.Contains(w.Body.String(), "cpng.example.com") || strings.Contains(w.Body.String(), "ticket_image_upload_response_field") ||
+		!strings.Contains(w.Body.String(), `"ticket_image_upload_enable":true`) || !strings.Contains(w.Body.String(), `"ticket_image_upload_max_file_size":5242880`) || !strings.Contains(w.Body.String(), `"ticket_image_upload_allowed_types":["image/png"]`) {
+		t.Fatalf("unexpected image config: %s", w.Body)
+	}
 	var uc struct {
 		Data UserConfig `json:"data"`
 	}
