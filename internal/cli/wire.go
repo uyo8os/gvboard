@@ -81,7 +81,8 @@ func newServices(a *app.App) (*services, error) {
 		APIPrefix: a.Config.API.Prefix, Log: a.Log.Named("telegram"),
 	}
 	telegram.RegisterTask(a.Queue, sv.bot)
-	sv.pays.OnPaid = sv.bot.OnPaid
+	sv.pays.OnPaid = sv.bot.NotifyPaidUser
+	sv.orders.OnSettled = sv.bot.OnOrderSettled
 	sv.orders.OnOpened = sv.bot.OnOrderOpened
 	sv.pays.OnCancelledPaid = sv.bot.OnCancelledPaid
 	sv.tickets.OnEvent = sv.bot.OnTicket

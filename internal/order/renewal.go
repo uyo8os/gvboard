@@ -50,6 +50,9 @@ func (s *Service) AutoRenew(ctx context.Context) (renewed, failed int, err error
 		switch {
 		case reason == nil:
 			renewed++
+			if s.OnSettled != nil {
+				s.OnSettled(ctx, o.TradeNo, SettlementAutoRenew)
+			}
 			s.emitOrder(ctx, hook.EventOrderOpened, o)
 		case errors.Is(reason, errRenewSkipped):
 		default:

@@ -33,6 +33,17 @@ type PayInput struct {
 	ClientIP string        `json:"-"`
 }
 
+// Settlement 标识订单实际的结算路径，不能从上一次选择的支付渠道或回调单号推断。
+type Settlement string
+
+const (
+	SettlementGateway   Settlement = ""
+	SettlementCheckout  Settlement = "checkout" // 余额、折抵或零元结算
+	SettlementManual    Settlement = "manual"
+	SettlementRestore   Settlement = "restore"
+	SettlementAutoRenew Settlement = "auto_renew"
+)
+
 // Service 订单服务。
 type Service struct {
 	DB            *gorm.DB
@@ -43,6 +54,8 @@ type Service struct {
 	Payer    Payer
 	// Hooks 插件事件与下单金额过滤器，可为 nil。
 	Hooks hook.Hooks
+	// OnSettled 在支付状态变更提交后、投递开通任务前调用。自动续费在开通事务提交后调用。
+	OnSettled func(ctx context.Context, tradeNo string, method Settlement)
 	// OnOpened 订单开通成功后调用（Telegram 管理员收款通知），可为 nil。
 	OnOpened func(ctx context.Context, o *model.Order)
 	Log      *zap.Logger
@@ -487,7 +500,7 @@ func (s *Service) Checkout(ctx context.Context, userID int64, tradeNo string, in
 		return nil, err
 	}
 	if o.TotalAmount <= 0 {
-		if err := s.Paid(ctx, o.TradeNo, ""); err != nil {
+		if _, err := s.markPaid(ctx, o.TradeNo, "", SettlementCheckout); err != nil {
 			return nil, err
 		}
 		return &CheckoutResult{Type: -1, Data: true}, nil
@@ -511,6 +524,10 @@ func (s *Service) Paid(ctx context.Context, tradeNo, callbackNo string) error {
 
 // MarkPaid 同 Paid，并返回本次调用是否把订单从待支付改为已支付（并发回调时只有一次为 true）。
 func (s *Service) MarkPaid(ctx context.Context, tradeNo, callbackNo string) (bool, error) {
+	return s.markPaid(ctx, tradeNo, callbackNo, SettlementGateway)
+}
+
+func (s *Service) markPaid(ctx context.Context, tradeNo, callbackNo string, method Settlement) (bool, error) {
 	now := s.now().Unix()
 	res := s.DB.WithContext(ctx).Model(&model.Order{}).
 		Where("trade_no = ? AND status = ?", tradeNo, model.OrderStatusPending).
@@ -521,9 +538,16 @@ func (s *Service) MarkPaid(ctx context.Context, tradeNo, callbackNo string) (boo
 	if res.RowsAffected == 0 {
 		return false, nil
 	}
+	s.afterPaid(ctx, tradeNo, method)
+	return true, nil
+}
+
+func (s *Service) afterPaid(ctx context.Context, tradeNo string, method Settlement) {
+	if s.OnSettled != nil {
+		s.OnSettled(ctx, tradeNo, method)
+	}
 	s.emitOrderByNo(ctx, hook.EventOrderPaid, tradeNo)
 	s.dispatch(ctx, tradeNo)
-	return true, nil
 }
 
 func (s *Service) dispatch(ctx context.Context, tradeNo string) {

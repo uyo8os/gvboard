@@ -526,7 +526,7 @@ func TestTicketNotifications(t *testing.T) {
 		// 关闭机器人后不再发送
 		e.set(t, map[string]any{"telegram_bot_enable": 0})
 		e.api.reset()
-		e.OnPaid(ctx, &model.Order{UserID: user.ID, TradeNo: "T2", TotalAmount: 100})
+		e.NotifyPaidUser(ctx, &model.Order{UserID: user.ID, TradeNo: "T2", TotalAmount: 100})
 		if len(e.api.called("sendMessage")) != 0 {
 			t.Fatal("机器人关闭后不应发送")
 		}

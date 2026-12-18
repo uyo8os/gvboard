@@ -602,7 +602,8 @@ func (s *Service) AdminPaid(ctx context.Context, tradeNo string) error {
 	if o.Status != model.OrderStatusPending {
 		return errAdminOnlyPending
 	}
-	return s.Paid(ctx, o.TradeNo, "manual_operation")
+	_, err = s.markPaid(ctx, o.TradeNo, "manual_operation", SettlementManual)
+	return err
 }
 
 // AdminRestore 补单：把已取消的订单改为已支付并开通（支付平台掉单时由管理员处理，决策 D72）。
@@ -645,8 +646,7 @@ func (s *Service) AdminRestore(ctx context.Context, operatorID int64, tradeNo, c
 	if err != nil {
 		return err
 	}
-	s.emitOrderByNo(ctx, hook.EventOrderPaid, tradeNo)
-	s.dispatch(ctx, tradeNo)
+	s.afterPaid(ctx, tradeNo, SettlementRestore)
 	return nil
 }
 

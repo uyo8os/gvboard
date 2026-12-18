@@ -49,6 +49,8 @@ type Service struct {
 	Auth          *auth.Service
 	Subscriptions *subscription.Service
 	Now           func() time.Time
+	// OnCommissionTransferred 仅在佣金、余额和划转记录一起提交后调用。
+	OnCommissionTransferred func(ctx context.Context, tradeNo string)
 }
 
 func (s *Service) now() time.Time {
@@ -187,7 +189,8 @@ func (s *Service) TransferCommission(ctx context.Context, userID, amount int64) 
 	if amount < 1 {
 		return errTransferAmount
 	}
-	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var tradeNo string
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&model.User{}).Where("id = ? AND commission_balance >= ?", userID, amount).
 			Update("commission_balance", gorm.Expr("commission_balance - ?", amount))
 		if res.Error != nil {
@@ -196,7 +199,7 @@ func (s *Service) TransferCommission(ctx context.Context, userID, amount int64) 
 		if res.RowsAffected != 1 {
 			return errInsufficient
 		}
-		tradeNo := util.GenerateOrderNo()
+		tradeNo = util.GenerateOrderNo()
 		if _, err := balance.Apply(tx, balance.Change{UserID: userID, Amount: amount, Type: balance.TypeTransfer, TradeNo: tradeNo}); err != nil {
 			return err
 		}
@@ -206,6 +209,10 @@ func (s *Service) TransferCommission(ctx context.Context, userID, amount int64) 
 			Type: 9, Status: 3, TotalAmount: 0, SurplusAmount: &amount, CallbackNo: &callback,
 		}).Error
 	})
+	if err == nil && s.OnCommissionTransferred != nil {
+		s.OnCommissionTransferred(ctx, tradeNo)
+	}
+	return err
 }
 
 func deref(p *string) string {

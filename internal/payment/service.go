@@ -36,7 +36,7 @@ type Service struct {
 	HTTP      *http.Client
 	Log       *zap.Logger
 	Now       func() time.Time
-	// OnPaid 回调确认收款后调用（Telegram 通知管理员等），只在订单由待支付变为已支付时触发一次。
+	// OnPaid 回调确认收款后调用（Telegram 通知付款用户），只在订单由待支付变为已支付时触发一次。
 	OnPaid func(ctx context.Context, o *model.Order)
 	// OnCancelledPaid 已取消的订单收到验签通过的支付回调时调用（决策 D72）：订单不做任何修改，只通知管理员补单。
 	OnCancelledPaid func(ctx context.Context, o *model.Order, paymentName, callbackNo string)

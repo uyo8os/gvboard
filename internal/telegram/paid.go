@@ -21,34 +21,69 @@ import (
 // paidNotifyDelay 收款后超过该时间仍未开通时，管理员收款通知附带未开通提醒（决策 D97）。
 const paidNotifyDelay = 5 * time.Minute
 
-// OnPaid 支付回调确认收款：立即通知下单用户（D51）；管理员通知等订单开通后发送，带上开通后的到期时间（决策 D97）。
-func (s *Service) OnPaid(ctx context.Context, o *model.Order) {
-	if s.Enabled() {
-		err := s.Cache.ZAdd(ctx, s.Cache.KeyOf(cache.KeyPaidNotifyPending, nil),
-			redis.Z{Score: float64(time.Now().Unix()), Member: o.TradeNo}).Err()
-		if err != nil {
-			s.log().Warn("记录待发送的收款通知失败，改为立即发送", zap.Error(err))
-			s.notifyPaidAdmin(ctx, o.TradeNo, false)
-		}
-	}
-	params := i18n.Params{"amount": money(o.TotalAmount), "trade_no": "<code>" + esc(o.TradeNo) + "</code>"}
+// NotifyPaidUser 仅在支付平台确认收款时通知用户，管理员通知由订单结算流程处理。
+func (s *Service) NotifyPaidUser(ctx context.Context, o *model.Order) {
+	params := i18n.Params{"amount": money(o.TotalAmount), "trade_no": code(o.TradeNo)}
 	s.NotifyUser(ctx, o.UserID, NotifyOrder, func(locale string) string { return s.T(locale, "telegram.paid_user", params) })
 }
 
-// OnOrderOpened 订单开通成功：该订单有待发送的收款通知时发给管理员。
-func (s *Service) OnOrderOpened(ctx context.Context, o *model.Order) {
-	if s.takePaidNotify(ctx, o.TradeNo) {
-		s.notifyPaidAdmin(ctx, o.TradeNo, true)
+// 旧版待通知集合中只存网关订单号。其他路径保留实际结算方式，补单即使自填回调单号也能正确识别。
+var pendingMethods = [...]order.Settlement{order.SettlementGateway, order.SettlementCheckout, order.SettlementManual, order.SettlementRestore}
+
+func pendingMember(method order.Settlement, tradeNo string) string {
+	if method == order.SettlementGateway {
+		return tradeNo
+	}
+	return string(method) + ":" + tradeNo
+}
+
+func parsePending(member string) (order.Settlement, string) {
+	if prefix, no, ok := strings.Cut(member, ":"); ok {
+		for _, method := range pendingMethods {
+			if method != order.SettlementGateway && string(method) == prefix {
+				return method, no
+			}
+		}
+	}
+	return order.SettlementGateway, member
+}
+
+// OnOrderSettled 先登记，开通成功后再通知管理员，以便使用更新后的到期时间。
+func (s *Service) OnOrderSettled(ctx context.Context, tradeNo string, method order.Settlement) {
+	if !s.Enabled() {
+		return
+	}
+	if method == order.SettlementAutoRenew {
+		// 自动续费在同一事务中完成扣款与开通，没有后续开通任务。
+		s.notifyPaidAdmin(ctx, tradeNo, method, false)
+		return
+	}
+	err := s.Cache.ZAdd(ctx, s.Cache.KeyOf(cache.KeyPaidNotifyPending, nil),
+		redis.Z{Score: float64(time.Now().Unix()), Member: pendingMember(method, tradeNo)}).Err()
+	if err != nil {
+		s.log().Warn("记录待发送的订单通知失败，改为立即发送", zap.Error(err))
+		s.notifyPaidAdmin(ctx, tradeNo, method, false)
 	}
 }
 
-// takePaidNotify 取出待发送的收款通知，返回是否由本次取出（开通与定时任务并发时只发一次）。
-func (s *Service) takePaidNotify(ctx context.Context, tradeNo string) bool {
-	n, err := s.Cache.ZRem(ctx, s.Cache.KeyOf(cache.KeyPaidNotifyPending, nil), tradeNo).Result()
-	if err != nil {
-		s.log().Warn("取出待发送的收款通知失败", zap.String("trade_no", tradeNo), zap.Error(err))
+// OnOrderOpened 开通与定时补发共用 ZREM 抢占同一条记录，只有移除成功者发送。
+func (s *Service) OnOrderOpened(ctx context.Context, o *model.Order) {
+	key := s.Cache.KeyOf(cache.KeyPaidNotifyPending, nil)
+	pipe := s.Cache.Pipeline()
+	var removed [len(pendingMethods)]*redis.IntCmd
+	for i, method := range pendingMethods {
+		removed[i] = pipe.ZRem(ctx, key, pendingMember(method, o.TradeNo))
 	}
-	return n > 0
+	if _, err := pipe.Exec(ctx); err != nil {
+		s.log().Warn("取出待发送的订单通知失败", zap.String("trade_no", o.TradeNo), zap.Error(err))
+		return
+	}
+	for i, cmd := range removed {
+		if cmd.Val() > 0 {
+			s.notifyPaidAdmin(ctx, o.TradeNo, pendingMethods[i], true)
+			return
+		}
+	}
 }
 
 // PaidNotifyJob 每分钟补发收款通知：订单已开通（收款与开通几乎同时发生时可能漏发）或收款超过 paidNotifyDelay 仍未开通。
@@ -60,12 +95,14 @@ func (s *Service) PaidNotifyJob() scheduler.Job {
 }
 
 func (s *Service) flushPaidNotify(ctx context.Context, now time.Time) error {
-	items, err := s.Cache.ZRangeWithScores(ctx, s.Cache.KeyOf(cache.KeyPaidNotifyPending, nil), 0, 199).Result()
+	key := s.Cache.KeyOf(cache.KeyPaidNotifyPending, nil)
+	items, err := s.Cache.ZRangeWithScores(ctx, key, 0, 199).Result()
 	if err != nil {
 		return err
 	}
 	for _, z := range items {
-		no, _ := z.Member.(string)
+		member, _ := z.Member.(string)
+		method, no := parsePending(member)
 		var status []int
 		if err := s.DB.WithContext(ctx).Model(&model.Order{}).Where("trade_no = ?", no).Limit(1).Pluck("status", &status).Error; err != nil {
 			return err
@@ -75,8 +112,12 @@ func (s *Service) flushPaidNotify(ctx context.Context, now time.Time) error {
 		if !gone && !late && status[0] != model.OrderStatusCompleted {
 			continue
 		}
-		if s.takePaidNotify(ctx, no) && !gone {
-			s.notifyPaidAdmin(ctx, no, true)
+		removed, err := s.Cache.ZRem(ctx, key, member).Result()
+		if err != nil {
+			return err
+		}
+		if removed > 0 && !gone {
+			s.notifyPaidAdmin(ctx, no, method, true)
 		}
 	}
 	return nil
@@ -93,11 +134,11 @@ type paidInfo struct {
 }
 
 // notifyPaidAdmin 发送管理员收款通知。checkOpened 为 true 时，订单仍未开通会附带提醒。
-func (s *Service) notifyPaidAdmin(ctx context.Context, tradeNo string, checkOpened bool) {
+func (s *Service) notifyPaidAdmin(ctx context.Context, tradeNo string, method order.Settlement, checkOpened bool) {
 	if !s.Enabled() {
 		return
 	}
-	p, err := s.paidInfo(ctx, tradeNo)
+	p, err := s.paidInfo(ctx, tradeNo, method == order.SettlementGateway)
 	if err != nil {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			s.log().Error("查询收款通知内容失败", zap.String("trade_no", tradeNo), zap.Error(err))
@@ -105,12 +146,12 @@ func (s *Service) notifyPaidAdmin(ctx context.Context, tradeNo string, checkOpen
 		return
 	}
 	p.unopened = checkOpened && p.order.Status != model.OrderStatusCompleted
-	s.NotifyAdmins(ctx, TopicOrder, false, func(locale string) string { return s.paidText(locale, p) })
+	s.NotifyAdmins(ctx, TopicOrder, false, func(locale string) string { return s.paidText(locale, p, method) })
 }
 
-func (s *Service) paidInfo(ctx context.Context, tradeNo string) (*paidInfo, error) {
+func (s *Service) paidInfo(ctx context.Context, tradeNo string, loadGateway bool) (*paidInfo, error) {
 	db := s.DB.WithContext(ctx)
-	p := &paidInfo{}
+	p := &paidInfo{registered: "-"}
 	if err := db.Where("trade_no = ?", tradeNo).Take(&p.order).Error; err != nil {
 		return nil, err
 	}
@@ -146,7 +187,7 @@ func (s *Service) paidInfo(ctx context.Context, tradeNo string) (*paidInfo, erro
 			return nil, err
 		}
 	}
-	if o.PaymentID != nil {
+	if loadGateway && o.PaymentID != nil {
 		if p.payment, err = pluck("v2_payment", "name", *o.PaymentID); err != nil {
 			return nil, err
 		}
@@ -186,8 +227,42 @@ func (s *Service) paidInfo(ctx context.Context, tradeNo string) (*paidInfo, erro
 	return p, nil
 }
 
-// paidText 按语言生成管理员收款通知。
-func (s *Service) paidText(locale string, p *paidInfo) string {
+// OnCommissionTransferred 仅由佣金划转事务提交后触发，普通零元充值不能据金额判定为划转。
+func (s *Service) OnCommissionTransferred(ctx context.Context, tradeNo string) {
+	if !s.Enabled() {
+		return
+	}
+	p, err := s.paidInfo(ctx, tradeNo, false)
+	if err != nil {
+		s.log().Error("查询佣金划转通知内容失败", zap.String("trade_no", tradeNo), zap.Error(err))
+		return
+	}
+	if p.order.SurplusAmount == nil || *p.order.SurplusAmount <= 0 {
+		return
+	}
+	s.NotifyAdmins(ctx, TopicOrder, false, func(locale string) string {
+		params := s.paidParams(locale, p)
+		params["amount"] = money(*p.order.SurplusAmount)
+		return s.T(locale, "telegram.commission_transferred", params)
+	})
+}
+
+func (s *Service) paidParams(locale string, p *paidInfo) i18n.Params {
+	inviter, telegram := code(p.inviter), p.telegram
+	if inviter == "" {
+		inviter = esc(s.T(locale, "telegram.none", nil))
+	}
+	if telegram == "" {
+		telegram = esc(s.T(locale, "telegram.not_bound", nil))
+	}
+	return i18n.Params{
+		"email": p.email, "trade_no": code(p.order.TradeNo), "inviter": inviter,
+		"registered": p.registered, "telegram": telegram, "today": money(p.today),
+	}
+}
+
+// paidText 按结算途径描述金额。余额、折抵及佣金划转不作为新增收款。
+func (s *Service) paidText(locale string, p *paidInfo, method order.Settlement) string {
 	t := func(key string) string { return s.T(locale, key, nil) }
 	o := &p.order
 	or := func(v, fallback string) string {
@@ -206,26 +281,65 @@ func (s *Service) paidText(locale string, p *paidInfo) string {
 	} else if p.expired != "" {
 		expired = p.expired
 	}
-	text := s.T(locale, "telegram.paid_admin", i18n.Params{
-		"amount":      money(o.TotalAmount),
-		"trade_no":    "<code>" + esc(o.TradeNo) + "</code>",
-		"callback_no": or(code(p.callbackNo), "-"),
-		"type":        esc(t("telegram.order_type_" + strconv.Itoa(o.Type))),
-		"plan":        or(plan, "-"),
-		"period":      esc(periodName(t, o.Period)),
-		"payment":     or(esc(p.payment), "-"),
-		"channel":     or(esc(p.channel), "-"),
-		"coupon":      or(code(p.coupon), esc(t("telegram.none"))),
-		"source":      esc(s.sourceText(locale, o.Source)),
-		"email":       p.email,
-		"inviter":     or(code(p.inviter), esc(t("telegram.none"))),
-		"registered":  or(p.registered, "-"),
-		"telegram":    or(p.telegram, esc(t("telegram.not_bound"))),
-		"expired":     expired,
-		"today":       money(p.today),
-	})
+	headline, amount := "telegram.received", o.TotalAmount
+	manual := method == order.SettlementManual || method == order.SettlementRestore
+	switch method {
+	case order.SettlementManual:
+		headline = "telegram.manual_order"
+	case order.SettlementRestore:
+		headline = "telegram.restored_order"
+	case order.SettlementAutoRenew:
+		headline = "telegram.auto_renewed"
+		if o.BalanceAmount != nil {
+			amount = *o.BalanceAmount
+		}
+	case order.SettlementCheckout:
+		headline = "telegram.zero_order"
+		if o.BalanceAmount != nil && *o.BalanceAmount > 0 {
+			headline, amount = "telegram.balance_paid", *o.BalanceAmount
+		}
+	}
+
+	params := s.paidParams(locale, p)
+	params["headline"] = s.T(locale, headline, i18n.Params{"amount": money(amount)})
+	params["type"] = esc(t("telegram.order_type_" + strconv.Itoa(o.Type)))
+	params["plan"] = or(plan, "-")
+	params["period"] = esc(periodName(t, o.Period))
+	params["expired"] = expired
+	params["gateway"], params["source"], params["callback"] = "", "", ""
+	if method == order.SettlementGateway {
+		params["gateway"] = s.T(locale, "telegram.gateway", i18n.Params{
+			"payment": or(esc(p.payment), "-"), "channel": or(esc(p.channel), "-"),
+		}) + "\n"
+	}
+	if !manual && method != order.SettlementAutoRenew {
+		params["source"] = "\n" + s.T(locale, "telegram.order_source", i18n.Params{"source": esc(s.sourceText(locale, o.Source))})
+	}
+	if method == order.SettlementGateway || (method == order.SettlementRestore && p.callbackNo != "manual_restore") {
+		params["callback"] = "\n" + s.T(locale, "telegram.callback_no", i18n.Params{"callback_no": or(code(p.callbackNo), "-")})
+	}
+	var details strings.Builder
+	addAmount := func(key string, cents *int64) {
+		if cents != nil && *cents > 0 {
+			details.WriteString(s.T(locale, key, i18n.Params{"amount": money(*cents)}))
+			details.WriteByte('\n')
+		}
+	}
+	if method == order.SettlementGateway || manual {
+		addAmount("telegram.balance_applied", o.BalanceAmount)
+	}
+	addAmount("telegram.discount_applied", o.DiscountAmount)
+	addAmount("telegram.surplus_applied", o.SurplusAmount)
+	addAmount("telegram.refunded", o.RefundAmount)
+	params["details"] = details.String()
+	params["coupon"] = or(code(p.coupon), esc(t("telegram.none")))
+	text := s.T(locale, "telegram.paid_admin", params)
 	if p.unopened {
-		text = s.T(locale, "telegram.paid_admin_unopened", nil) + "\n\n" + text
+		warning := "telegram.paid_admin_unopened"
+		if method != order.SettlementGateway {
+			warning = "telegram.settled_unopened"
+		}
+		text = t(warning) + "\n\n" + text
 	}
 	return text
 }

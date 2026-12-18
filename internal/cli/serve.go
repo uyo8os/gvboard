@@ -83,7 +83,10 @@ func newServeCmd() *cobra.Command {
 				I18n:      a.I18n,
 				Hooks:     sv.plugins,
 			}
-			users := &usercenter.Service{DB: a.DB, Settings: a.Settings, Auth: a.Auth, Subscriptions: subs}
+			users := &usercenter.Service{
+				DB: a.DB, Settings: a.Settings, Auth: a.Auth, Subscriptions: subs,
+				OnCommissionTransferred: sv.bot.OnCommissionTransferred,
+			}
 			nodes := &node.Service{DB: a.DB, Cache: a.Cache, Settings: a.Settings, Log: a.Log.Named("node")}
 			machines := &machine.Service{DB: a.DB, Settings: a.Settings, Log: a.Log.Named("machine")}
 			adminUsers := &adminuser.Service{
