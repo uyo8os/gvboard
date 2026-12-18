@@ -55,11 +55,24 @@ func (m *Module) adminNoticeSave(c *gin.Context) {
 	if v.present("tags") {
 		v.check("tags", in.isArray("tags"), "标签格式不正确")
 	}
+	n := content.NoticeInput{Title: in.str("title"), Content: in.str("content"), Tags: in.strList("tags")}
+	if v.present("auto_popup") {
+		value, ok := in.int("auto_popup")
+		v.check("auto_popup", ok && (value == 0 || value == 1), "自动弹出开关格式不正确")
+		enabled := value == 1
+		n.AutoPopup = &enabled
+	}
+	if v.present("popup_interval") {
+		hours, ok := in.int("popup_interval")
+		v.check("popup_interval", ok && in.isString("popup_interval") && hours >= 1 && hours <= 8760, "弹出间隔必须为 1 至 8760 的整数小时")
+		n.PopupInterval = &hours
+	} else if n.AutoPopup != nil && *n.AutoPopup {
+		v.required("popup_interval", "开启自动弹出后请填写弹出间隔")
+	}
 	if err := v.err(); err != nil {
 		m.fail(c, err)
 		return
 	}
-	n := content.NoticeInput{Title: in.str("title"), Content: in.str("content"), Tags: in.strList("tags")}
 	if in.raw("img_url") != nil {
 		s := in.str("img_url")
 		n.ImgURL = &s

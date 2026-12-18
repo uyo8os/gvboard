@@ -208,8 +208,14 @@ func TestMigrateOriginalMySQL(t *testing.T) {
 	db := openTestDB(t, config.DriverMySQL)
 	loadOriginalSchema(t, db)
 	seedOriginalData(t, db)
-
+	if err := db.Exec("INSERT INTO v2_notice (title,content,created_at,updated_at) VALUES ('existing','test',1,1)").Error; err != nil {
+		t.Fatal(err)
+	}
 	rep := runMigrate(t, db, config.DriverMySQL)
+	var existing model.Notice
+	if err := db.Where("title = ?", "existing").Take(&existing).Error; err != nil || existing.AutoPopup || existing.PopupInterval != 24 || existing.UpdatedAt != 1 {
+		t.Fatal("旧公告升级后默认关闭，保留更新时间", existing, err)
+	}
 	for _, want := range []string{"v2_user.subscription_limit", "v2_order.subscription_id", "v2_stat_user.subscription_id"} {
 		if !strings.Contains(strings.Join(rep.AddedColumns, ","), want) {
 			t.Errorf("应为原表新增列 %s，实际 %v", want, rep.AddedColumns)

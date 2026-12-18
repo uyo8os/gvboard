@@ -13,6 +13,7 @@ import { Skeleton } from '@gv/shared/ui/skeleton'
 import { cfg, http } from '@base/api'
 import { copy, errText, toast } from '@base/ui'
 import { biz, clientOnly, loadBiz, loadMe, loadStat, loadSubs, me, money, stat, subAvailable, subs } from '@base/store'
+import { useNoticePopup } from '@base/noticePopup'
 import type { Notice } from '@base/types'
 import ClientDownloads from '@base/components/ClientDownloads.vue'
 import NoticeDialog from '@base/components/NoticeDialog.vue'
@@ -79,6 +80,8 @@ function onSpot(e: PointerEvent) {
   el.style.setProperty('--my', `${e.clientY - r.top}px`)
 }
 
+useNoticePopup(notices, openNotice)
+
 onMounted(async () => {
   try {
     loadBiz().catch(() => {})
@@ -86,11 +89,9 @@ onMounted(async () => {
       loadMe(),
       loadStat(),
       loadSubs(),
-      http.get<{ total: number; list: Notice[] }>('/user/notices', { current: 1, page_size: 20 }),
+      http.get<{ total: number; list: Notice[] }>('/user/notices', { current: 1, page_size: 5 }),
     ])
     notices.value = n.list || []
-    const pop = notices.value.find((x) => (x.tags || []).includes('弹窗'))
-    if (pop) openNotice(pop)
   } catch (e) {
     toast('error', errText(e))
   } finally {

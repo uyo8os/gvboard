@@ -133,6 +133,9 @@ func testNotices(t *testing.T, e *env) {
 		msg string
 	}{
 		{NoticeInput{Content: "c"}, "标题不能为空"},
+		{NoticeInput{Title: "t", Content: "x", AutoPopup: ptr(true)}, "开启自动弹出后请填写弹出间隔"},
+		{NoticeInput{Title: "t", Content: "x", PopupInterval: ptr(int64(0))}, "弹出间隔必须为 1 至 8760 的整数小时"},
+		{NoticeInput{Title: "t", Content: "x", PopupInterval: ptr(int64(8761))}, "弹出间隔必须为 1 至 8760 的整数小时"},
 		{NoticeInput{Title: strings.Repeat("长", 256), Content: "c"}, "标题不能超过 255 个字符"},
 		{NoticeInput{Title: "t", Content: "  "}, "内容不能为空"},
 		{NoticeInput{Title: "t", Content: "c", ImgURL: ptr("not a url")}, "图片URL格式不正确"},
@@ -163,6 +166,31 @@ func testNotices(t *testing.T, e *env) {
 		t.Fatalf("保存的图片或标签有误: %v %v", *stored.ImgURL, stored.Tags)
 	}
 
+	if stored.AutoPopup || stored.PopupInterval != 24 {
+		t.Fatal("标签不应开启弹窗，默认间隔为 24 小时")
+	}
+	newest, err := e.SaveNotice(ctx, ids[6], NoticeInput{Title: "new", Content: "text", AutoPopup: ptr(true), PopupInterval: ptr(int64(1))})
+	if err != nil || !newest.AutoPopup || newest.PopupInterval != 1 {
+		t.Fatal(newest, err)
+	}
+	saved, err := e.SaveNotice(ctx, ids[6], NoticeInput{Title: "renamed", Content: "text"})
+	if err != nil || saved.UpdatedAt <= newest.UpdatedAt || !saved.AutoPopup || saved.PopupInterval != 1 {
+		t.Fatal("旧版编辑应保留配置并更新版本", saved, err)
+	}
+	top, err := e.Notices(ctx, NoticePage{PageSize: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := top.List.([]model.Notice)
+	if len(pair) != 2 || pair[0].ID != ids[6] || pair[1].ID != ids[5] || pair[0].UpdatedAt != saved.UpdatedAt || !pair[0].AutoPopup || pair[0].PopupInterval != 1 {
+		t.Fatal(pair)
+	}
+	if _, err := e.SaveNotice(ctx, ids[6], NoticeInput{Title: "new", Content: "text", AutoPopup: ptr(false), PopupInterval: ptr(int64(8760))}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.Notice(ctx, ids[6]); err != nil || got.AutoPopup || got.PopupInterval != 8760 {
+		t.Fatal(got, err)
+	}
 	page, err := e.Notices(ctx, NoticePage{})
 	if err != nil {
 		t.Fatal(err)
@@ -191,10 +219,14 @@ func testNotices(t *testing.T, e *env) {
 	if err := e.ShowNotice(ctx, ids[3], true); err != nil {
 		t.Fatal(err)
 	}
+	before, err := e.Notice(ctx, ids[3])
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := e.ShowNotice(ctx, ids[3], true); err != nil {
 		t.Fatalf("重复设置相同的值不应报不存在: %v", err)
 	}
-	if n, err := e.Notice(ctx, ids[3]); err != nil || n.Title != "公告4" {
+	if n, err := e.Notice(ctx, ids[3]); err != nil || n.Title != "公告4" || n.UpdatedAt != before.UpdatedAt {
 		t.Fatalf("显示后应能查看: %v", err)
 	}
 	if err := e.ShowNotice(ctx, 999, true); err != ErrNoticeNotFound {
@@ -500,7 +532,10 @@ func testHTTP(t *testing.T, e *env) {
 		t.Fatalf("未登录访问用户端应 401: %d", w.Code)
 	}
 
-	if w := do("POST", p+"/notices", `{"title":"公告","content":"c","tags":["a"]}`, adminTok); w.Code != 200 {
+	if w := do("POST", p+"/notices", `{"title":"t","content":"c","auto_popup":true,"popup_interval":1.5}`, adminTok); w.Code != 422 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := do("POST", p+"/notices", `{"title":"公告","content":"c","tags":["a"],"auto_popup":true,"popup_interval":6}`, adminTok); w.Code != 200 {
 		t.Fatalf("新建公告: %d %s", w.Code, w.Body)
 	}
 	var n model.Notice
@@ -511,7 +546,7 @@ func testHTTP(t *testing.T, e *env) {
 	if w := do("POST", fmt.Sprintf("%s/notices/%d/show", p, n.ID), `{"show":true}`, adminTok); w.Code != 200 {
 		t.Fatalf("显示公告: %d %s", w.Code, w.Body)
 	}
-	if w := do("GET", "/api/t1/user/notices?page_size=2", "", userTok); w.Code != 200 || !strings.Contains(w.Body.String(), `"total":1`) {
+	if w := do("GET", "/api/t1/user/notices?page_size=2", "", userTok); w.Code != 200 || !strings.Contains(w.Body.String(), `"total":1`) || !strings.Contains(w.Body.String(), `"auto_popup":true`) || !strings.Contains(w.Body.String(), `"popup_interval":6`) {
 		t.Fatalf("用户公告列表: %d %s", w.Code, w.Body)
 	}
 	if w := do("GET", fmt.Sprintf("/api/t1/user/notices/%d", n.ID), "", userTok); w.Code != 200 || !strings.Contains(w.Body.String(), `"tags":["a"]`) {

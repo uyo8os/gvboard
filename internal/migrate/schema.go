@@ -147,6 +147,8 @@ func Schema() []Table {
 			def("show", "tinyint", "0"),
 			null("img_url", "varchar(255)"),
 			null("tags", "varchar(255)"),
+			def("auto_popup", "tinyint", "0"),
+			def("popup_interval", "int", "24"),
 		}),
 		table("v2_order", []Column{
 			null("invite_user_id", "int"),

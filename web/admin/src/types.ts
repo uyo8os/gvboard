@@ -210,6 +210,8 @@ export interface Payment {
 }
 
 export interface Notice {
+  auto_popup: boolean
+  popup_interval: number
   id: number
   title: string
   content: string

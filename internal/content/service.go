@@ -99,11 +99,13 @@ func (s *Service) AdminNotices(ctx context.Context) ([]model.Notice, error) {
 
 // NoticeInput 公告保存参数。
 type NoticeInput struct {
-	Title   string   `json:"title"`
-	Content string   `json:"content"`
-	ImgURL  *string  `json:"img_url"`
-	Tags    []string `json:"tags"`
-	Show    *bool    `json:"show"`
+	AutoPopup     *bool    `json:"auto_popup"`
+	PopupInterval *int64   `json:"popup_interval"`
+	Title         string   `json:"title"`
+	Content       string   `json:"content"`
+	ImgURL        *string  `json:"img_url"`
+	Tags          []string `json:"tags"`
+	Show          *bool    `json:"show"`
 }
 
 func (in *NoticeInput) validate() error {
@@ -116,6 +118,12 @@ func (in *NoticeInput) validate() error {
 	}
 	if in.Content == "" {
 		return httpx.Validation("内容不能为空")
+	}
+	if in.PopupInterval != nil && (*in.PopupInterval < 1 || *in.PopupInterval > 8760) {
+		return httpx.Validation("弹出间隔必须为 1 至 8760 的整数小时")
+	}
+	if in.AutoPopup != nil && *in.AutoPopup && in.PopupInterval == nil {
+		return httpx.Validation("开启自动弹出后请填写弹出间隔")
 	}
 	if in.ImgURL != nil {
 		v := strings.TrimSpace(*in.ImgURL)
@@ -154,7 +162,7 @@ func (s *Service) SaveNotice(ctx context.Context, id int64, in NoticeInput) (*mo
 		return nil, err
 	}
 	db := s.DB.WithContext(ctx)
-	var n model.Notice
+	n := model.Notice{PopupInterval: 24}
 	if id > 0 {
 		if err := db.Take(&n, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -168,12 +176,24 @@ func (s *Service) SaveNotice(ctx context.Context, id int64, in NoticeInput) (*mo
 	if len(in.Tags) > 0 {
 		n.Tags = in.Tags
 	}
+	columns := []string{"title", "content", "img_url", "tags", "updated_at"}
 	if in.Show != nil {
 		n.Show = boolInt(*in.Show)
+		columns = append(columns, "show")
+	}
+	if in.AutoPopup != nil {
+		n.AutoPopup = *in.AutoPopup
+		columns = append(columns, "auto_popup")
+	}
+	if in.PopupInterval != nil {
+		n.PopupInterval = *in.PopupInterval
+		columns = append(columns, "popup_interval")
 	}
 	var err error
 	if id > 0 {
-		err = db.Select("title", "content", "img_url", "tags", "show", "updated_at").Save(&n).Error
+		// 公告时间按秒保存。同一秒内的连续编辑也要能区分弹窗版本。
+		n.UpdatedAt = max(s.nowUnix(), n.UpdatedAt+1)
+		err = db.Model(&n).Select(columns).UpdateColumns(&n).Error
 	} else {
 		err = db.Create(&n).Error
 	}
@@ -182,7 +202,22 @@ func (s *Service) SaveNotice(ctx context.Context, id int64, in NoticeInput) (*mo
 
 // ShowNotice 设置公告是否显示。
 func (s *Service) ShowNotice(ctx context.Context, id int64, show bool) error {
-	return updateShow(s.DB.WithContext(ctx), &model.Notice{}, id, show, ErrNoticeNotFound)
+	// 只有显示状态真正改变才更新公告版本，避免重复请求重启弹出间隔。
+	db := s.DB.WithContext(ctx).Model(&model.Notice{}).Where("id = ?", id).Session(&gorm.Session{})
+	res := db.Where(map[string]any{"show": boolInt(!show)}).UpdateColumns(map[string]any{
+		"show": boolInt(show), "updated_at": gorm.Expr("GREATEST(updated_at + 1, ?)", s.nowUnix()),
+	})
+	if res.Error != nil || res.RowsAffected != 0 {
+		return res.Error
+	}
+	var count int64
+	if err := db.Count(&count).Error; err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrNoticeNotFound
+	}
+	return nil
 }
 
 // DeleteNotice 删除公告。

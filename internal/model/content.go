@@ -2,14 +2,16 @@ package model
 
 // Notice 公告（v2_notice）。
 type Notice struct {
-	ID        int64   `gorm:"column:id;primaryKey" json:"id"`
-	Title     string  `gorm:"column:title" json:"title"`
-	Content   string  `gorm:"column:content" json:"content"`
-	Show      int     `gorm:"column:show" json:"show"`
-	ImgURL    *string `gorm:"column:img_url" json:"img_url"`
-	Tags      StrList `gorm:"column:tags" json:"tags"`
-	CreatedAt int64   `gorm:"column:created_at;autoCreateTime" json:"created_at"`
-	UpdatedAt int64   `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`
+	ID            int64   `gorm:"column:id;primaryKey" json:"id"`
+	Title         string  `gorm:"column:title" json:"title"`
+	Content       string  `gorm:"column:content" json:"content"`
+	Show          int     `gorm:"column:show" json:"show"`
+	ImgURL        *string `gorm:"column:img_url" json:"img_url"`
+	Tags          StrList `gorm:"column:tags" json:"tags"`
+	AutoPopup     bool    `gorm:"column:auto_popup" json:"auto_popup"`
+	PopupInterval int64   `gorm:"column:popup_interval;default:24" json:"popup_interval"`
+	CreatedAt     int64   `gorm:"column:created_at;autoCreateTime" json:"created_at"`
+	UpdatedAt     int64   `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`
 }
 
 func (Notice) TableName() string { return "v2_notice" }

@@ -124,8 +124,12 @@ func testAdminPlan(t *testing.T, e *env) {
 func testAdminContent(t *testing.T, e *env) {
 	tok := e.admin()
 	wantInvalid(t, e.post(ap("notice/save"), tok, url.Values{"title": {"t"}}), "content")
-	wantOK(t, e.post(ap("notice/save"), tok, url.Values{"title": {"公告"}, "content": {"内容"}, "tags[0]": {"a"}}))
+	wantInvalid(t, e.post(ap("notice/save"), tok, url.Values{"title": {"公告"}, "content": {"内容"}, "auto_popup": {"1"}, "popup_interval": {"0"}}), "popup_interval")
+	wantOK(t, e.post(ap("notice/save"), tok, url.Values{"title": {"公告"}, "content": {"内容"}, "tags[0]": {"a"}, "auto_popup": {"1"}, "popup_interval": {"12"}}))
 	nr := e.get(ap("notice/fetch"), tok)
+	if row := nr.list(t)[0].(map[string]any); row["auto_popup"] != true || row["popup_interval"] != float64(12) {
+		t.Fatal(row)
+	}
 	nid := itoa(int64(nr.list(t)[0].(map[string]any)["id"].(float64)))
 	wantOK(t, e.post(ap("notice/show"), tok, url.Values{"id": {nid}}))
 	wantMsg(t, e.post(ap("notice/drop"), tok, url.Values{"id": {"99999"}}), http.StatusInternalServerError, "公告不存在")

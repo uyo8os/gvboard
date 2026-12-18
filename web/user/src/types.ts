@@ -246,6 +246,9 @@ export interface TicketDetail extends Ticket {
 }
 
 export interface Notice {
+  auto_popup: boolean
+  popup_interval: number
+  updated_at: number
   id: number
   title: string
   content: string
