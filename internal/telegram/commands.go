@@ -45,6 +45,9 @@ func (s *Service) builtinCommands() []Command {
 		{Name: "unbind", Description: "Unbind your account", Private: true, Handle: s.cmdUnbind},
 		{Name: "traffic", Description: "Check traffic usage", Private: true, Handle: s.cmdTraffic},
 		{Name: "getlatesturl", Description: "Get the latest website URL", Handle: s.cmdLatestURL},
+		// 管理员命令只在私聊菜单中展示，不发布到全局 setMyCommands。
+		{Name: "px", Private: true, Handle: s.showTrafficRanking},
+		{Name: "tj", Private: true, Handle: s.showStatistics},
 		{Name: "chatid", Handle: s.cmdChatID},
 	}
 }

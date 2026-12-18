@@ -15,6 +15,8 @@ const (
 	cbPrefs     = "pf"  // 通知设置，参数 o / t / r 为切换
 	cbInvite    = "inv" // 邀请
 	cbAdmin     = "adm" // 管理员概况
+	cbRanking   = "px"
+	cbStats     = "tj"
 	cbSubs      = "subs"
 	cbSub       = "sub"  // 订阅详情 :id
 	cbSubLink   = "sl"   // 订阅链接 :id
@@ -50,6 +52,8 @@ func (s *Service) builtinCallbacks() []Callback {
 		{Name: cbPrefs, Bound: true, Handle: s.cbPrefs},
 		{Name: cbInvite, Bound: true, Handle: s.cbInvite},
 		{Name: cbAdmin, Bound: true, Handle: s.cbAdmin},
+		{Name: cbRanking, Bound: true, Handle: s.showTrafficRanking},
+		{Name: cbStats, Bound: true, Handle: s.showStatistics},
 		{Name: cbSubs, Bound: true, Handle: s.cbSubs},
 		{Name: cbSub, Bound: true, Handle: s.cbSub},
 		{Name: cbSubLink, Bound: true, Handle: s.cbSubLink},
@@ -93,10 +97,17 @@ func (s *Service) menuKeyboard(c *Context, u *model.User) *InlineKeyboard {
 			kb.Rows = append(kb.Rows, r)
 		}
 		r = row(btn("🔔 "+c.T("Notifications", nil), cbPrefs))
-		if u.IsAdmin == 1 {
+		admin := canViewReports(c, u)
+		if admin {
 			r = append(r, btn("📊 "+c.T("Overview", nil), cbAdmin))
 		}
 		kb.Rows = append(kb.Rows, r)
+		if admin {
+			kb.Rows = append(kb.Rows, row(
+				btn("🏆 "+c.T("Traffic ranking", nil)+" /px", cbRanking),
+				btn("📈 "+c.T("Statistics", nil)+" /tj", cbStats),
+			))
+		}
 	}
 	if site := s.siteURL(); strings.HasPrefix(site, "https://") || strings.HasPrefix(site, "http://") {
 		kb.Rows = append(kb.Rows, row(InlineButton{Text: "🌐 " + c.T("Website", nil), URL: site}))
@@ -212,7 +223,7 @@ func (s *Service) price(cents int64) string {
 // cbAdmin 管理员概况（与原项目管理端首页统计口径一致），只有管理员可见。
 func (s *Service) cbAdmin(ctx context.Context, c *Context) error {
 	u, _ := c.User(ctx)
-	if u.IsAdmin != 1 {
+	if !canViewReports(c, u) {
 		return nil
 	}
 	st, err := adminstat.GetOverview(ctx, s.DB, s.nowTime())
@@ -224,7 +235,5 @@ func (s *Service) cbAdmin(ctx context.Context, c *Context) error {
 		"day_register": st.DayRegisterTotal, "month_register": st.MonthRegisterTotal, "online": st.OnlineSubscription,
 		"tickets": st.TicketPendingTotal, "commission": st.CommissionPendingTotal,
 	})
-	return c.Show(ctx, text, &InlineKeyboard{Rows: [][]InlineButton{
-		row(btn("🔄 "+c.T("Refresh", nil), cbAdmin)), c.back(cbMenu),
-	}})
+	return c.Show(ctx, text, c.reportKeyboard(cbAdmin))
 }
