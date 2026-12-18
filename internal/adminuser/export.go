@@ -93,7 +93,7 @@ func (s *Service) Export(ctx context.Context, filters []Filter, baseURL string) 
 				sub := &byUser[u.ID][i]
 				planName, device, primary := "无订阅", "", "否"
 				if sub.PlanID != nil {
-					planName = names[*sub.PlanID]
+					planName = names[*sub.PlanID].Name
 				}
 				if sub.DeviceLimit != nil {
 					device = strconv.FormatInt(*sub.DeviceLimit, 10)

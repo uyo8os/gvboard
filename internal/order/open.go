@@ -98,6 +98,7 @@ func (s *Service) open(ctx context.Context, orderID int64) error {
 		now := s.now()
 		switch o.Period {
 		case PeriodOnetime:
+			sub.TrafficSchedule = model.TrafficSchedule{}
 			buyByOneTime(sub, &o, &plan)
 		case PeriodReset:
 			resetTraffic(sub)
@@ -112,7 +113,7 @@ func (s *Service) open(ctx context.Context, orderID int64) error {
 		}
 		sub.SpeedLimit = plan.SpeedLimit
 
-		err = tx.Model(sub).Select("plan_id", "group_id", "transfer_enable", "u", "d", "bonus_traffic", "device_limit", "speed_limit", "expired_at").
+		err = tx.Model(sub).Select("plan_id", "group_id", "transfer_enable", "u", "d", "bonus_traffic", "device_limit", "speed_limit", "expired_at", "traffic_reset_anchor_at", "traffic_reset_at", "traffic_reset_offset", "traffic_reset_method", "traffic_reset_plan_id").
 			Updates(sub).Error
 		if err != nil {
 			return err
@@ -155,10 +156,20 @@ func resetTraffic(sub *model.Subscription) { subscription.ResetTraffic(sub) }
 
 // buyByPeriod 周期套餐开通（原项目 buyByPeriod）。global 为系统设置的流量重置方式。
 func buyByPeriod(sub *model.Subscription, o *model.Order, p *model.Plan, now time.Time, global int64) {
+	// 只有未过期、同套餐且重置规则未变的续费可以沿用个人排期。
+	samePlan := sub.PlanID != nil && *sub.PlanID == p.ID
+	active := sub.ExpiredAt != nil && *sub.ExpiredAt > now.Unix()
+	if o.Type != model.OrderTypeRenew || !samePlan || !active ||
+		!subscription.Personal(sub, subscription.ResetMethod(p, global)) || !subscription.ValidSchedule(sub.TrafficSchedule, now.Location()) {
+		sub.TrafficSchedule = model.TrafficSchedule{}
+	}
 	// 续费立即生效（决策 D68）：清零已用流量，新周期从现在开始，扣除本周期剩余时间
 	var deduct int64
-	if o.Immediate == 1 && o.Type == model.OrderTypeRenew && sub.ExpiredAt != nil && *sub.ExpiredAt > now.Unix() {
+	if o.Immediate == 1 && o.Type == model.OrderTypeRenew && active {
 		deduct = subscription.CycleEnd(sub, p, global, now).Unix() - now.Unix()
+		if sub.ResetAnchor > 0 {
+			subscription.MovePast(&sub.TrafficSchedule, now)
+		}
 		resetTraffic(sub)
 	}
 	if o.Type == model.OrderTypeUpgrade {
@@ -173,9 +184,13 @@ func buyByPeriod(sub *model.Subscription, o *model.Order, p *model.Plan, now tim
 	}
 	// 到期当天续费：清零已用流量
 	if o.Type == model.OrderTypeRenew && sub.ExpiredAt != nil {
-		exp := time.Unix(*sub.ExpiredAt, 0)
-		if exp.Month() == now.Month() && exp.Day() == now.Day() {
+		exp := time.Unix(*sub.ExpiredAt, 0).In(now.Location())
+		if exp.Year() == now.Year() && exp.Month() == now.Month() && exp.Day() == now.Day() {
 			resetTraffic(sub)
+			if sub.ResetAnchor > 0 && deduct == 0 {
+				endOfDay := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()).Add(-time.Second)
+				subscription.MovePast(&sub.TrafficSchedule, endOfDay)
+			}
 		}
 	}
 	planID, groupID := p.ID, p.GroupID
@@ -184,6 +199,11 @@ func buyByPeriod(sub *model.Subscription, o *model.Order, p *model.Plan, now tim
 	if deduct > 0 && sub.ExpiredAt != nil {
 		e := *sub.ExpiredAt - deduct
 		sub.ExpiredAt = &e
+		if sub.ResetAnchor > 0 {
+			sub.ResetOffset += deduct
+			sub.ResetAt = 0
+			subscription.MovePast(&sub.TrafficSchedule, now)
+		}
 	}
 }
 

@@ -29,6 +29,7 @@ const pages: (RouteRecordRaw & { meta: { title: string; group: string; feature?:
   { path: '/users', component: () => import('./views/Users.vue'), meta: { title: '用户管理', group: '用户' } },
   { path: '/notices', component: () => import('./views/Notices.vue'), meta: { title: '公告管理', group: '用户' } },
   { path: '/tickets', component: () => import('./views/Tickets.vue'), meta: { title: '工单管理', group: '用户' } },
+  { path: '/traffic-advances', component: () => import('./views/TrafficAdvances.vue'), meta: { title: '提前开启记录', group: '用户' } },
   { path: '/knowledge', component: () => import('./views/Knowledge.vue'), meta: { title: '知识库管理', group: '用户' } },
   { path: '/guard', component: () => import('./views/Guard.vue'), meta: { title: '订阅风控', group: '用户' } },
   { path: '/lucky-wheel', component: () => import('./views/LuckyWheel.vue'), meta: { title: '幸运转盘', group: '用户', feature: 'lucky_wheel' } },

@@ -109,6 +109,7 @@ const jobTitles: Record<string, string> = {
   check_renewal: '自动续费',
   statistics: '每日统计',
   reset_traffic: '流量重置',
+  reset_traffic_personal: '订阅排期重置',
   reset_log: '清理过期记录',
   send_remind_mail: '到期与流量提醒',
   check_server: '节点掉线检查',

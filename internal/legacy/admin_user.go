@@ -37,7 +37,7 @@ func legacyUser(u *model.User, sub *model.Subscription) gin.H {
 		"last_login_at": u.LastLoginAt, "last_login_ip": u.LastLoginIP, "remarks": u.Remarks,
 		"created_at": u.CreatedAt, "updated_at": u.UpdatedAt,
 		"t": 0, "u": 0, "d": 0, "transfer_enable": 0, "device_limit": nil, "uuid": nil, "token": nil,
-		"group_id": nil, "plan_id": nil, "speed_limit": nil, "expired_at": nil,
+		"group_id": nil, "plan_id": nil, "speed_limit": nil, "expired_at": nil, "next_reset_at": nil,
 		"auto_renewal": 0, "remind_expire": 0, "remind_traffic": 0,
 	}
 	if sub != nil {
@@ -130,6 +130,7 @@ func (m *Module) adminUserFetch(c *gin.Context) {
 		h := legacyUser(u, sub)
 		h["total_used"], h["alive_ip"], h["ips"], h["subscribe_url"] = 0, 0, "", nil
 		if p := row.Primary; p != nil {
+			h["next_reset_at"] = p.NextResetAt
 			h["total_used"], h["alive_ip"], h["subscribe_url"] = p.U+p.D, p.AliveIP, p.SubscribeURL
 			if p.PlanName != "" {
 				h["plan_name"] = p.PlanName
@@ -189,7 +190,9 @@ func (m *Module) legacyUserByID(ctx context.Context, id int64) (gin.H, error) {
 	if err != nil {
 		return nil, err
 	}
-	return legacyUser(&u, sub), nil
+	h := legacyUser(&u, sub)
+	h["next_reset_at"], err = m.nextResetAt(ctx, sub)
+	return h, err
 }
 
 // userUpdateRules 原项目 UserUpdate 中整数字段的校验文案。

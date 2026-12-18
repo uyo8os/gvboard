@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"html"
-	"slices"
 	"time"
 
 	"go.uber.org/zap"
@@ -28,9 +27,6 @@ const (
 
 // resetLockTTL 流量重置锁的有效期（与原项目一致为 300 秒），期间暂停写入流量。
 const resetLockTTL = 300 * time.Second
-
-// expireDayMargin 按到期日重置时，距到期不足该时长（25 天）的订阅不重置（与原项目一致）。
-const expireDayMargin = 2160000
 
 var (
 	resetRetries    = 3
@@ -76,49 +72,144 @@ func (s *Service) ResetTraffic(ctx context.Context) (int64, error) {
 	return total, nil
 }
 
-// resetPlans 重置使用指定套餐、未到期的周期订阅。
+// resetPlans 原日历只处理未启用当前个人排期的订阅。写入时再次检查排期和到期日。
 func (s *Service) resetPlans(ctx context.Context, method int, planIDs []int64, now time.Time) (int64, error) {
 	active := func(tx *gorm.DB) *gorm.DB {
-		return tx.Model(&model.Subscription{}).
-			Where("plan_id IN ? AND expired_at IS NOT NULL AND expired_at > ?", planIDs, now.Unix())
+		return tx.Model(&model.Subscription{}).Where("plan_id IN ? AND expired_at > ?", planIDs, now.Unix()).
+			Where("(traffic_reset_anchor_at = 0 OR traffic_reset_method <> ? OR traffic_reset_plan_id <> plan_id)", method)
 	}
-	switch method {
-	case ResetMonthFirstDay, ResetYearFirstDay:
+	if method == ResetMonthFirstDay || method == ResetYearFirstDay {
 		if now.Day() != 1 || (method == ResetYearFirstDay && now.Month() != time.January) {
 			return 0, nil
 		}
-		return s.resetWhere(ctx, func(tx *gorm.DB) *gorm.DB { return active(tx) })
-	}
-	var subs []model.Subscription
-	if err := active(s.DB.WithContext(ctx)).Select("id", "expired_at").Find(&subs).Error; err != nil {
-		return 0, err
-	}
-	lastDay := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, now.Location()).Day()
-	var ids []int64
-	for _, sub := range subs {
-		exp := time.Unix(*sub.ExpiredAt, 0).In(now.Location())
-		var hit bool
-		if method == ResetExpireDay {
-			hit = (exp.Day() == now.Day() || (now.Day() == lastDay && exp.Day() >= lastDay)) &&
-				now.Unix() < *sub.ExpiredAt-expireDayMargin
-		} else {
-			hit = exp.Month() == now.Month() && exp.Day() == now.Day()
-		}
-		if hit {
-			ids = append(ids, sub.ID)
-		}
+		return s.resetWhere(ctx, active)
 	}
 	var total int64
-	for chunk := range slices.Chunk(ids, 1000) {
+	var batch []model.Subscription
+	err := active(s.DB.WithContext(ctx)).Select("id", "plan_id", "expired_at").FindInBatches(&batch, 1000, func(_ *gorm.DB, _ int) error {
+		var keys [][]any
+		for i := range batch {
+			sub := &batch[i]
+			if subscription.DailyDue(sub, method, now) {
+				keys = append(keys, []any{sub.ID, *sub.PlanID, *sub.ExpiredAt})
+			}
+		}
+		if len(keys) == 0 {
+			return nil
+		}
 		n, err := s.resetWhere(ctx, func(tx *gorm.DB) *gorm.DB {
-			return tx.Model(&model.Subscription{}).Where("id IN ?", chunk)
+			return active(tx).Where("(id,plan_id,expired_at) IN ?", keys)
 		})
 		total += n
-		if err != nil {
-			return total, err
+		return err
+	}).Error
+	return total, err
+}
+
+const personalBatch = 100
+
+// 每轮固定截止时间，按到期索引续扫。即使缓存丢失，订阅上的条件更新也能防止重复重置。
+type resetCursor struct{ Until, At, ID int64 }
+
+// ResetPersonal 只扫描到期索引，不设置影响节点写入的全局重置锁。
+// 条件更新一次推进到当前时间之后，停机漏过的边界不会连续发放流量。
+func (s *Service) ResetPersonal(ctx context.Context) error {
+	now := s.now()
+	db := s.DB.WithContext(ctx)
+	key := s.Cache.Key("traffic:personal:cursor")
+	var cursor resetCursor
+	if _, err := s.Cache.GetJSON(ctx, key, &cursor); err != nil {
+		return err
+	}
+	if cursor.Until == 0 || cursor.Until > now.Unix() {
+		cursor = resetCursor{Until: now.Unix()}
+	}
+	var rows []model.Subscription
+	due := db.Where("traffic_reset_at > 0 AND traffic_reset_at <= ?", cursor.Until)
+	if cursor.At > 0 {
+		due = due.Where("(traffic_reset_at > ? OR (traffic_reset_at = ? AND id > ?))", cursor.At, cursor.At, cursor.ID)
+	}
+	if err := due.Order("traffic_reset_at, id").Limit(personalBatch).Find(&rows).Error; err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		if cursor.At > 0 {
+			return s.Cache.Del(ctx, key).Err()
+		}
+		return nil
+	}
+	ids := map[int64]bool{}
+	var planIDs []int64
+	for _, sub := range rows {
+		if sub.PlanID != nil && !ids[*sub.PlanID] {
+			ids[*sub.PlanID] = true
+			planIDs = append(planIDs, *sub.PlanID)
 		}
 	}
-	return total, nil
+	var plans []model.Plan
+	if err := db.Select("id", "reset_traffic_method").Where("id IN ?", planIDs).Find(&plans).Error; err != nil {
+		return err
+	}
+	methods := map[int64]int{}
+	global := int(s.Settings.Int("reset_traffic_method"))
+	for _, p := range plans {
+		methods[p.ID] = global
+		if p.ResetTrafficMethod != nil {
+			methods[p.ID] = *p.ResetTrafficMethod
+		}
+	}
+
+	var firstErr error
+	deadline := time.Now().Add(2 * time.Second)
+	for i := range rows {
+		sub := &rows[i]
+		if err := s.resetOne(ctx, sub, methods, now); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		cursor.At, cursor.ID = sub.ResetAt, sub.ID
+		if i+1 == len(rows) && len(rows) < personalBatch {
+			if err := s.Cache.Del(ctx, key).Err(); err != nil {
+				return err
+			}
+			return firstErr
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+	}
+	if err := s.Cache.SetJSON(ctx, key, cursor, 24*time.Hour); err != nil {
+		return err
+	}
+	return firstErr
+}
+
+func (s *Service) resetOne(ctx context.Context, sub *model.Subscription, methods map[int64]int, now time.Time) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	method, exists := methods[sub.ResetPlanID]
+	query := subscription.Snapshot(s.DB.WithContext(ctx), sub)
+	// 失效、改套餐或改规则时清理旧排期，不触碰流量。
+	if !exists || !subscription.Personal(sub, method) || sub.ExpiredAt == nil || *sub.ExpiredAt <= now.Unix() {
+		return query.UpdateColumns(subscription.ScheduleValues(model.TrafficSchedule{})).Error
+	}
+	sc := sub.TrafficSchedule
+	if !subscription.ValidSchedule(sc, now.Location()) {
+		return fmt.Errorf("订阅 %d 的个人重置排期无效", sub.ID)
+	}
+	if sc.ResetAt > now.Unix() {
+		return nil
+	}
+	subscription.MovePast(&sc, now)
+	values := map[string]any{"traffic_reset_at": sc.ResetAt}
+	if subscription.NextResetAt(sub, nil, int64(method), now) != nil {
+		query = query.Where("bonus_traffic = ? AND transfer_enable = ?", sub.BonusTraffic, sub.TransferEnable)
+		values["transfer_enable"] = max(sub.TransferEnable-sub.BonusTraffic, 0)
+		values["bonus_traffic"], values["u"], values["d"] = 0, 0, 0
+	}
+	return query.UpdateColumns(values).Error
 }
 
 // resetWhere 清零已用流量，遇到死锁或序列化失败时最多重试 3 次（与原项目一致）。
@@ -130,7 +221,10 @@ func (s *Service) resetWhere(ctx context.Context, scope func(tx *gorm.DB) *gorm.
 			if err := scope(tx).Where("bonus_traffic > 0").UpdateColumn("transfer_enable", subscription.RevokeBonusExpr()).Error; err != nil {
 				return err
 			}
-			res := scope(tx).UpdateColumns(map[string]any{"u": 0, "d": 0, "bonus_traffic": 0})
+			// 每日任务已排除有效的个人排期，清除旧套餐或旧规则的残留。
+			values := subscription.ScheduleValues(model.TrafficSchedule{})
+			values["u"], values["d"], values["bonus_traffic"] = 0, 0, 0
+			res := scope(tx).UpdateColumns(values)
 			n = res.RowsAffected
 			return res.Error
 		})

@@ -78,7 +78,7 @@ const infos = computed(() => {
     { label: t('sub.devices'), value: `${s.alive_ip} / ${s.device_limit ?? '∞'}` },
     { label: t('sub.speedLimit'), value: s.speed_limit ? `${s.speed_limit} Mbps` : t('common.unlimited') },
   ]
-  if (s.reset_day !== null) out.push({ label: t('sub.resetLabel'), value: s.reset_day === 0 ? t('sub.resetToday') : t('sub.resetIn', { n: s.reset_day }) })
+  out.push({ label: t('sub.resetLabel'), value: formatTime(s.next_reset_at) })
   return out
 })
 
@@ -122,7 +122,7 @@ function resetSecurity() {
 function newPeriod() {
   const s = sub.value
   if (!s) return
-  confirm(t('sub.newPeriodConfirm', { n: s.reset_day || 30 }), () => http.post(`/user/subscriptions/${id}/new-period`), t('sub.newPeriodSuccess')).then((ok) => {
+  confirm(t('sub.newPeriodConfirm', { time: formatTime(s.next_reset_at) }), () => http.post(`/user/subscriptions/${id}/new-period`), t('sub.newPeriodSuccess')).then((ok) => {
     if (ok) load()
   })
 }
@@ -204,7 +204,7 @@ const serverCols = computed(() => [
             >
               {{ t('sub.buyReset') }}
             </Button>
-            <Button v-if="sub.allow_new_period && sub.reset_day !== null && exhausted" variant="secondary" @click="newPeriod">
+            <Button v-if="sub.allow_new_period && sub.can_advance && exhausted" variant="secondary" @click="newPeriod">
               <RotateCcwIcon />{{ t('sub.newPeriod') }}
             </Button>
           </CardFooter>

@@ -3,6 +3,7 @@ package adminuser
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"unicode/utf8"
 
@@ -155,6 +156,9 @@ func (s *Service) UpdateSub(ctx context.Context, id int64, in SubInput) error {
 		if err != nil || len(values) == 0 {
 			return err
 		}
+		if in.PlanID.Set && !sameOptionalID(in.PlanID.Value, sub.PlanID) || in.ExpiredAt.Set && !sameOptionalID(in.ExpiredAt.Value, sub.ExpiredAt) {
+			maps.Copy(values, subscription.ScheduleValues(model.TrafficSchedule{}))
+		}
 		return tx.Model(sub).Updates(values).Error
 	})
 }
@@ -207,3 +211,5 @@ func (s *Service) SetPrimary(ctx context.Context, id int64) error {
 		return tx.Model(sub).Update("is_primary", 1).Error
 	})
 }
+
+func sameOptionalID(a, b *int64) bool { return a == b || a != nil && b != nil && *a == *b }

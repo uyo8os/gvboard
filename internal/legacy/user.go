@@ -1,6 +1,7 @@
 package legacy
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"gvboard/internal/auth"
+	"gvboard/internal/httpx"
 	"gvboard/internal/model"
 	"gvboard/internal/subscription"
 	"gvboard/internal/usercenter"
@@ -63,6 +65,7 @@ func (m *Module) info(c *gin.Context) {
 		"remind_expire":      nil,
 		"remind_traffic":     nil,
 		"expired_at":         nil,
+		"next_reset_at":      nil,
 		"balance":            u.Balance,
 		"commission_balance": u.CommissionBalance,
 		"plan_id":            nil,
@@ -76,8 +79,28 @@ func (m *Module) info(c *gin.Context) {
 		data["transfer_enable"], data["device_limit"] = sub.TransferEnable, sub.DeviceLimit
 		data["auto_renewal"], data["remind_expire"], data["remind_traffic"] = sub.AutoRenewal, sub.RemindExpire, sub.RemindTraffic
 		data["expired_at"], data["plan_id"], data["uuid"] = sub.ExpiredAt, sub.PlanID, sub.UUID
+		data["next_reset_at"], err = m.nextResetAt(c.Request.Context(), sub)
+		if err != nil {
+			m.fail(c, err)
+			return
+		}
 	}
 	ok(c, data)
+}
+
+func (m *Module) nextResetAt(ctx context.Context, sub *model.Subscription) (*int64, error) {
+	if sub == nil || sub.PlanID == nil || sub.ExpiredAt == nil {
+		return nil, nil
+	}
+	var p model.Plan
+	err := m.DB.WithContext(ctx).Select("id", "reset_traffic_method").Take(&p, *sub.PlanID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return subscription.NextResetAt(sub, &p, m.Settings.Int("reset_traffic_method"), time.Now()), nil
 }
 
 func (m *Module) newPeriod(c *gin.Context) {
@@ -86,7 +109,13 @@ func (m *Module) newPeriod(c *gin.Context) {
 		m.fail(c, err)
 		return
 	}
-	m.respond(c, true, m.Subs.NewPeriod(c.Request.Context(), uid(c), id))
+	err = m.Subs.NewPeriod(c.Request.Context(), uid(c), id)
+	var conflict *httpx.Error
+	if errors.As(err, &conflict) && conflict.Status == http.StatusConflict {
+		c.AbortWithStatusJSON(http.StatusConflict, gin.H{"message": m.tr(c, conflict.Msg, conflict.Params)})
+		return
+	}
+	m.respond(c, true, err)
 }
 
 // redeemGiftcard 时长、流量、重置流量、套餐类礼品卡作用于主订阅；没有主订阅时套餐类新开订阅。
@@ -181,7 +210,7 @@ func (m *Module) getSubscribe(c *gin.Context) {
 	data := gin.H{
 		"plan_id": nil, "token": nil, "expired_at": nil, "u": nil, "d": nil,
 		"transfer_enable": nil, "device_limit": nil, "email": u.Email, "uuid": nil,
-		"alive_ip": 0, "subscribe_url": nil, "reset_day": nil,
+		"alive_ip": 0, "subscribe_url": nil, "reset_day": nil, "next_reset_at": nil,
 		"allow_new_period": m.Settings.Int("allow_new_period"),
 	}
 	if sub == nil {
@@ -216,7 +245,9 @@ func (m *Module) getSubscribe(c *gin.Context) {
 		return
 	}
 	data["alive_ip"], data["subscribe_url"] = alive, link
-	data["reset_day"] = subscription.ResetDay(sub, plan, m.Settings.Int("reset_traffic_method"), time.Now())
+	now := time.Now()
+	data["next_reset_at"] = subscription.NextResetAt(sub, plan, m.Settings.Int("reset_traffic_method"), now)
+	data["reset_day"] = subscription.ResetDay(sub, plan, m.Settings.Int("reset_traffic_method"), now)
 	ok(c, data)
 }
 

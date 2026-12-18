@@ -82,6 +82,7 @@ func (s *Service) Jobs() []scheduler.Job {
 			_, err := s.ResetTraffic(ctx)
 			return err
 		}},
+		{Name: "reset_traffic_personal", Spec: "* * * * *", NoOverlap: true, Run: s.ResetPersonal},
 		{Name: "reset_log", Spec: "0 0 * * *", NoOverlap: true, Run: func(ctx context.Context) error {
 			_, err := s.CleanLogs(ctx)
 			return err

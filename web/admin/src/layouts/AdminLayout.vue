@@ -3,7 +3,7 @@ import { computed, onMounted, ref, type Component } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import {
   LayoutDashboardIcon, SettingsIcon, CreditCardIcon, PaletteIcon, PuzzleIcon, ServerIcon, UsersRoundIcon, RouteIcon,
-  PackageIcon, ReceiptIcon, TicketPercentIcon, GiftIcon, UserIcon, MegaphoneIcon, MessageSquareIcon, BookOpenIcon,
+  PackageIcon, ReceiptIcon, TicketPercentIcon, GiftIcon, UserIcon, MegaphoneIcon, MessageSquareIcon, HistoryIcon, BookOpenIcon,
   ShieldIcon, ActivityIcon, ScrollTextIcon, LogOutIcon, MoonIcon, SunIcon, TagIcon, EyeIcon, HardDriveIcon, FerrisWheelIcon, WalletIcon,
 } from '@lucide/vue'
 import {
@@ -40,6 +40,7 @@ const icons: Record<string, Component> = {
   '/users': UserIcon,
   '/notices': MegaphoneIcon,
   '/tickets': MessageSquareIcon,
+  '/traffic-advances': HistoryIcon,
   '/knowledge': BookOpenIcon,
   '/guard': ShieldIcon,
   '/lucky-wheel': FerrisWheelIcon,

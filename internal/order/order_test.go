@@ -1064,3 +1064,55 @@ func testHTTP(t *testing.T, e *env) {
 		t.Errorf("取消订单接口失败: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestAdvanceOrderPersistence(t *testing.T) {
+	for _, driver := range testutil.Drivers() {
+		t.Run(driver, func(t *testing.T) {
+			e := newEnv(t, driver)
+			ctx := context.Background()
+			now := time.Date(2027, 1, 31, 9, 0, 0, 0, time.Local)
+			e.Now = func() time.Time { return now }
+			user := e.user(t, "period-order@example.com", 0)
+			plan := e.plan(t, "month", func(p *model.Plan) { p.ResetTrafficMethod = ptr(0) })
+			sub, err := e.Subscriptions.Primary(ctx, e.DB, user.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exp := now.Add(3 * time.Hour).Unix()
+			sub.PlanID, sub.ExpiredAt, sub.U = &plan.ID, &exp, 50
+			sub.TrafficSchedule = model.TrafficSchedule{ResetPlanID: plan.ID, ResetAnchor: exp + 43200, ResetOffset: 43200, ResetAt: exp}
+			if err := e.DB.Save(sub).Error; err != nil {
+				t.Fatal(err)
+			}
+			open := func(kind int, period string) model.Subscription {
+				o := model.Order{TradeNo: fmt.Sprintf("period-%d-%s", kind, period), UserID: user.ID, PlanID: plan.ID, SubscriptionID: &sub.ID, Period: period, Type: kind, Status: model.OrderStatusProcessing}
+				if err := e.DB.Create(&o).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := e.open(ctx, o.ID); err != nil {
+					t.Fatal(err)
+				}
+				return e.sub(t, sub.ID)
+			}
+			renewed := open(model.OrderTypeRenew, PeriodMonth)
+			if renewed.U != 0 || renewed.ResetAt != time.Date(2027, 2, 28, 12, 0, 0, 0, time.Local).Unix() {
+				t.Fatal(renewed)
+			}
+			if err := e.DB.Model(&renewed).Update("u", 11).Error; err != nil {
+				t.Fatal(err)
+			}
+			if n := subscription.Snapshot(e.DB, sub).UpdateColumn("u", 0); n.Error != nil || n.RowsAffected != 0 {
+				t.Fatal("旧到期日排期再次清零", n.Error)
+			}
+			if got := open(model.OrderTypeNew, PeriodMonth); got.TrafficSchedule != (model.TrafficSchedule{}) {
+				t.Fatal("新购后旧排期留在数据库")
+			}
+			if err := e.DB.Save(sub).Error; err != nil {
+				t.Fatal(err)
+			}
+			if got := open(model.OrderTypeNew, PeriodOnetime); got.TrafficSchedule != (model.TrafficSchedule{}) || got.ExpiredAt != nil {
+				t.Fatal("一次性套餐遗留排期")
+			}
+		})
+	}
+}

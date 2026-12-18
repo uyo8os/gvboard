@@ -697,6 +697,18 @@ func TestHTTP(t *testing.T) {
 			r.Engine.ServeHTTP(w, req)
 			return w
 		}
+		if w := do("GET", "/traffic-advances", "", userTok); w.Code != 404 {
+			t.Fatal(w.Code, w.Body)
+		}
+		if w := do("GET", "/traffic-advances", "", adminTok); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+		if w := do("POST", "/traffic-advances/clear", "{}", adminTok); w.Code != 422 {
+			t.Fatal(w.Code, w.Body)
+		}
+		if w := do("POST", "/traffic-advances/clear", `{"all":true}`, adminTok); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
 		if w := do("POST", "/users/query", `{}`, userTok); w.Code != http.StatusNotFound {
 			t.Fatalf("普通用户应 404，实际 %d", w.Code)
 		}
@@ -711,7 +723,7 @@ func TestHTTP(t *testing.T) {
 			t.Fatalf("类型错误应 422，实际 %d", w.Code)
 		}
 		if w := do("GET", fmt.Sprintf("/users/%d", u.ID), "", adminTok); w.Code != 200 || !strings.Contains(w.Body.String(), `"remarks":"r"`) ||
-			!strings.Contains(w.Body.String(), sub.Token) {
+			!strings.Contains(w.Body.String(), sub.Token) || !strings.Contains(w.Body.String(), "next_reset_at") || strings.Contains(w.Body.String(), "traffic_reset_") {
 			t.Fatalf("详情错误：%s", w.Body)
 		}
 		if w := do("POST", "/users/generate", `{"email_suffix":"h.com","generate_count":2}`, adminTok); w.Code != 200 ||
@@ -734,5 +746,66 @@ func TestHTTP(t *testing.T) {
 		if w := do("POST", fmt.Sprintf("/users/%d/inviter", u.ID), `{"invite_user_email":"admin@x.com"}`, adminTok); w.Code != 200 {
 			t.Fatalf("设置邀请人失败：%s", w.Body)
 		}
+	})
+}
+
+func TestAdvanceHistoryAndSchedule(t *testing.T) {
+	eachDriver(t, func(t *testing.T, e *env) {
+		ctx := context.Background()
+		u, sub := e.user(t, "a@example.com")
+		p := e.plan(t, "A")
+		other := e.plan(t, "B")
+		exp := time.Now().Add(90 * 24 * time.Hour).Unix()
+		sc := model.TrafficSchedule{ResetPlanID: p.ID, ResetAt: exp - 31*86400, ResetOffset: 43200, ResetAnchor: exp + 43200}
+		sub.PlanID, sub.ExpiredAt, sub.TrafficSchedule, sub.U = &p.ID, &exp, sc, 9
+		if err := e.DB.Save(sub).Error; err != nil {
+			t.Fatal(err)
+		}
+		logs := make([]model.TrafficAdvanceLog, 1002)
+		for i := range logs {
+			logs[i] = model.TrafficAdvanceLog{UserID: u.ID, Email: u.Email, SubscriptionID: sub.ID, DeductSeconds: 43200}
+		}
+		logs[0].Email = "ba@example.com"
+		if err := e.DB.CreateInBatches(logs, 100).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.AdvanceLogs(ctx, "a@", Page{}); err == nil {
+			t.Fatal("允许模糊搜索")
+		}
+		if _, err := e.ClearAdvanceLogs(ctx, "a@"); err == nil {
+			t.Fatal("允许模糊删除")
+		}
+		page, err := e.AdvanceLogs(ctx, u.Email, Page{PageSize: 20})
+		if err != nil || page.Total != 1001 || len(page.Data) != 20 {
+			t.Fatal(page, err)
+		}
+		n, err := e.ClearAdvanceLogs(ctx, u.Email)
+		if err != nil || n != 1000 {
+			t.Fatal(n, err)
+		}
+		page, err = e.AdvanceLogs(ctx, "", Page{})
+		if err != nil || page.Total != 2 || page.Data[0].ID != logs[1001].ID || page.Data[1].Email != logs[0].Email {
+			t.Fatal(page, err)
+		}
+		var got model.Subscription
+		e.reload(t, &got, sub.ID)
+		if got.U != 9 || *got.ExpiredAt != exp || got.TrafficSchedule != sc {
+			t.Fatal("历史清理影响订阅")
+		}
+		update := func(in SubInput, want model.TrafficSchedule) {
+			if err := e.UpdateSub(ctx, sub.ID, in); err != nil {
+				t.Fatal(err)
+			}
+			e.reload(t, &got, sub.ID)
+			if got.TrafficSchedule != want {
+				t.Fatalf("修改后排期不符: %+v", got.TrafficSchedule)
+			}
+		}
+		update(SubInput{ExpiredAt: httpx.Some(exp), PlanID: httpx.Some(p.ID), Name: ptr("新名称")}, sc)
+		update(SubInput{ExpiredAt: httpx.Some(exp + 1)}, model.TrafficSchedule{})
+		if err := e.DB.Save(sub).Error; err != nil {
+			t.Fatal(err)
+		}
+		update(SubInput{PlanID: httpx.Some(other.ID)}, model.TrafficSchedule{})
 	})
 }

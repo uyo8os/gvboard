@@ -428,6 +428,25 @@ func testHTTP(t *testing.T, s *Service) {
 		len(uc.Data.Distribution.Levels) != 3 || uc.Data.Distribution.Levels[0] != nil || !uc.Data.PlanChange || uc.Data.DepositBonus == nil {
 		t.Errorf("用户配置接口不正确: %d %s", w.Code, w.Body)
 	}
+	if err := s.Settings.Set(ctx, map[string]any{"allow_new_period": 1, "reset_traffic_method": 0}); err != nil {
+		t.Fatal(err)
+	}
+	plan := model.Plan{Name: "test", GroupID: 1, TransferEnable: 1}
+	if err := s.DB.Create(&plan).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Model(primary).Updates(map[string]any{"plan_id": plan.ID, "expired_at": time.Now().AddDate(0, 5, 0).Unix(), "transfer_enable": 100, "u": 100}).Error; err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/t1/user/subscriptions/" + itoa(pub)
+	if w := do("POST", path+"/new-period", "", token); w.Code != 200 || !strings.Contains(w.Body.String(), `"data":true`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	w = do("GET", path, "", token)
+	var detail struct{ Data subscription.View }
+	if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil || w.Code != 200 || detail.Data.NextResetAt == nil || detail.Data.ResetDay == nil || detail.Data.CanAdvance || strings.Contains(w.Body.String(), "traffic_reset_") {
+		t.Fatal(w.Code, w.Body, err)
+	}
 }
 
 func itoa(n int64) string {

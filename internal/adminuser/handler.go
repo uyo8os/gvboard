@@ -32,6 +32,8 @@ type Module struct {
 //	POST   users/:id/inviter                  设置 / 清除邀请人
 //	GET    users/:id/balance-logs             余额变动日志（type、current、page_size）
 //	GET    balance-logs                       全站余额变动日志（另可按 email、since、until 筛选）
+//	GET    traffic-advances                 提前开启记录
+//	POST   traffic-advances/clear           清理最多 1000 条历史记录
 //	POST   users/:id/subscriptions            新开订阅
 //	PUT    subscriptions/:id                  修改订阅
 //	DELETE subscriptions/:id                  删除订阅
@@ -51,6 +53,8 @@ func (m *Module) Register(r *server.Router) {
 	a.POST("/users/:id/inviter", m.inviter)
 	a.GET("/users/:id/balance-logs", m.balanceLogs)
 	a.GET("/balance-logs", m.allBalanceLogs)
+	a.GET("/traffic-advances", m.advanceLogs)
+	a.POST("/traffic-advances/clear", m.clearAdvanceLogs)
 	a.POST("/users/:id/subscriptions", m.createSub)
 	a.PUT("/subscriptions/:id", m.updateSub)
 	a.DELETE("/subscriptions/:id", m.deleteSub)

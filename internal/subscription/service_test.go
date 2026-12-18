@@ -191,17 +191,14 @@ func testNewPeriod(t *testing.T, s *Service) {
 	s.DB.Model(sub).Updates(map[string]any{"u": 1073741824, "d": 5})
 	var cur model.Subscription
 	s.DB.Take(&cur, sub.ID)
-	resetDay := *ResetDay(&cur, &plan, 0, now)
-	if resetDay <= 0 {
-		resetDay = 30
-	}
+	deduct := *NextResetAt(&cur, &plan, 0, now) - now.Unix()
 	if err := s.NewPeriod(ctx, u.ID, sub.ID); err != nil {
 		t.Fatal(err)
 	}
 	var got model.Subscription
 	s.DB.Take(&got, sub.ID)
-	if got.U != 0 || got.D != 0 || *got.ExpiredAt != exp-int64(resetDay)*86400 {
-		t.Errorf("提前开始新周期结果不正确: u=%d d=%d expired=%d 期望 %d", got.U, got.D, *got.ExpiredAt, exp-int64(resetDay)*86400)
+	if got.U != 0 || got.D != 0 || *got.ExpiredAt != exp-deduct {
+		t.Errorf("提前开始新周期结果不正确: u=%d d=%d expired=%d 期望 %d", got.U, got.D, *got.ExpiredAt, exp-deduct)
 	}
 
 	// 剩余时间不足一个周期

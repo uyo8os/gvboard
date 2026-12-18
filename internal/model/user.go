@@ -47,20 +47,21 @@ func (User) TableName() string { return "v2_user" }
 // Subscription 订阅（v2_subscription，Gvboard 新增）。
 // 节点后端看到的"用户"即订阅：id、uuid 用于节点认证，流量与在线设备按订阅统计。
 type Subscription struct {
-	ID             int64  `gorm:"column:id;primaryKey" json:"id"`
-	UserID         int64  `gorm:"column:user_id" json:"user_id"`
-	Name           string `gorm:"column:name" json:"name"`
-	IsPrimary      int    `gorm:"column:is_primary" json:"is_primary"`
-	PlanID         *int64 `gorm:"column:plan_id" json:"plan_id"`
-	GroupID        *int64 `gorm:"column:group_id" json:"group_id"`
-	UUID           string `gorm:"column:uuid" json:"uuid"`
-	Token          string `gorm:"column:token" json:"token"`
-	TransferEnable int64  `gorm:"column:transfer_enable" json:"transfer_enable"`
-	U              int64  `gorm:"column:u" json:"u"`
-	D              int64  `gorm:"column:d" json:"d"`
-	T              int64  `gorm:"column:t" json:"t"`
-	DeviceLimit    *int64 `gorm:"column:device_limit" json:"device_limit"`
-	SpeedLimit     *int64 `gorm:"column:speed_limit" json:"speed_limit"`
+	TrafficSchedule `gorm:"embedded" json:"-"`
+	ID              int64  `gorm:"column:id;primaryKey" json:"id"`
+	UserID          int64  `gorm:"column:user_id" json:"user_id"`
+	Name            string `gorm:"column:name" json:"name"`
+	IsPrimary       int    `gorm:"column:is_primary" json:"is_primary"`
+	PlanID          *int64 `gorm:"column:plan_id" json:"plan_id"`
+	GroupID         *int64 `gorm:"column:group_id" json:"group_id"`
+	UUID            string `gorm:"column:uuid" json:"uuid"`
+	Token           string `gorm:"column:token" json:"token"`
+	TransferEnable  int64  `gorm:"column:transfer_enable" json:"transfer_enable"`
+	U               int64  `gorm:"column:u" json:"u"`
+	D               int64  `gorm:"column:d" json:"d"`
+	T               int64  `gorm:"column:t" json:"t"`
+	DeviceLimit     *int64 `gorm:"column:device_limit" json:"device_limit"`
+	SpeedLimit      *int64 `gorm:"column:speed_limit" json:"speed_limit"`
 	// ExpiredAt 为空表示一次性套餐长期有效；0 或过去的时间表示已到期（与原项目一致）。
 	ExpiredAt     *int64 `gorm:"column:expired_at" json:"expired_at"`
 	AutoRenewal   int    `gorm:"column:auto_renewal" json:"auto_renewal"`

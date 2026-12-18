@@ -32,7 +32,7 @@ var (
 	errNewPeriodDisabled = httpx.Forbidden("Renewal is not allowed")
 	errTrafficRemaining  = httpx.BadRequest("You have not used up your traffic, you cannot renew your subscription")
 	errNoNewPeriod       = httpx.BadRequest("You do not allow to renew the subscription")
-	errInvalidPeriod     = httpx.BadRequest("Invalid reset period")
+	errScheduleChanged   = httpx.Conflict("Traffic cycle changed, refresh and try again")
 	errNotEnoughTime     = httpx.BadRequest("You do not have enough time to renew your subscription")
 )
 
@@ -78,6 +78,8 @@ type View struct {
 	RemindExpire   bool       `json:"remind_expire"`
 	RemindTraffic  bool       `json:"remind_traffic"`
 	Banned         bool       `json:"banned"`
+	NextResetAt    *int64     `json:"next_reset_at"`
+	CanAdvance     bool       `json:"can_advance"`
 	ResetDay       *int       `json:"reset_day"`
 	AliveIP        int64      `json:"alive_ip"`
 	SubscribeURL   string     `json:"subscribe_url"`
@@ -241,14 +243,21 @@ func (s *Service) view(ctx context.Context, sub *model.Subscription, plan *model
 	if err != nil {
 		return View{}, err
 	}
+	now, global := s.now(), s.Settings.Int("reset_traffic_method")
+	enabled := s.Settings.Bool("allow_new_period")
+	canAdvance := false
+	if enabled && exhausted(sub) {
+		_, _, err := AdvanceSchedule(sub, plan, global, now)
+		canAdvance = err == nil
+	}
 	v := View{
 		ID: pubid.Encode(pubid.Subscription, sub.ID), Name: sub.Name, IsPrimary: sub.IsPrimary == 1,
 		TransferEnable: sub.TransferEnable, U: sub.U, D: sub.D,
 		DeviceLimit: sub.DeviceLimit, SpeedLimit: sub.SpeedLimit, ExpiredAt: sub.ExpiredAt,
 		AutoRenewal: sub.AutoRenewal == 1, RemindExpire: sub.RemindExpire == 1, RemindTraffic: sub.RemindTraffic == 1,
 		Banned: sub.Banned == 1, AliveIP: alive, SubscribeURL: link,
-		AllowNewPeriod: s.Settings.Bool("allow_new_period"), CreatedAt: sub.CreatedAt,
-		ResetDay: ResetDay(sub, plan, s.Settings.Int("reset_traffic_method"), s.now()),
+		AllowNewPeriod: enabled, CreatedAt: sub.CreatedAt,
+		ResetDay: ResetDay(sub, plan, global, now), NextResetAt: NextResetAt(sub, plan, global, now), CanAdvance: canAdvance,
 	}
 	if plan != nil {
 		v.Plan = &PlanBrief{ID: plan.ID, Name: plan.Name}
@@ -379,62 +388,67 @@ func (s *Service) ResetSecurity(ctx context.Context, userID, id int64, baseURL s
 	return s.Linker.URL(ctx, sub, baseURL)
 }
 
-// NewPeriod 流量用完后提前开始下一个重置周期：扣除距下次重置的天数并清零流量。
-// 逻辑与原项目 user/newPeriod 完全一致。
+// Snapshot 限定到读取过的订阅、套餐、到期时间和排期，防止旧重置覆盖提前开启或续费。
+func Snapshot(db *gorm.DB, sub *model.Subscription) *gorm.DB {
+	return db.Model(&model.Subscription{}).Where(map[string]any{"id": sub.ID, "user_id": sub.UserID, "plan_id": sub.PlanID, "expired_at": sub.ExpiredAt}).Where(ScheduleValues(sub.TrafficSchedule))
+}
+
+func exhausted(sub *model.Subscription) bool {
+	return sub.TransferEnable > 0 && sub.U >= 0 && sub.D >= 0 && sub.U >= sub.TransferEnable-sub.D
+}
+
+// NewPeriod 在事务外计算排期，事务内仅比较更新订阅和写入成功记录。
 func (s *Service) NewPeriod(ctx context.Context, userID, id int64) error {
 	if !s.Settings.Bool("allow_new_period") {
 		return errNewPeriodDisabled
 	}
-	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var sub model.Subscription
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND user_id = ?", id, userID).Take(&sub).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrNotFound
+	db := s.DB.WithContext(ctx)
+	var sub model.Subscription
+	err := db.Where("id = ? AND user_id = ?", id, userID).Take(&sub).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !exhausted(&sub) {
+		return errTrafficRemaining
+	}
+	if sub.PlanID == nil {
+		return errNoNewPeriod
+	}
+	var plan model.Plan
+	if err = db.Take(&plan, *sub.PlanID).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		return errNoNewPeriod
+	} else if err != nil {
+		return err
+	}
+	var user model.User
+	if err = db.Select("email").Take(&user, userID).Error; err != nil {
+		return err
+	}
+	now := s.now()
+	sc, delta, err := AdvanceSchedule(&sub, &plan, s.Settings.Int("reset_traffic_method"), now)
+	if err != nil {
+		return err
+	}
+	name := cmp.Or(sub.Name, plan.Name)
+	log := model.TrafficAdvanceLog{UserID: userID, Email: user.Email, SubscriptionID: id, SubscriptionName: name, DeductSeconds: delta, OldExpiredAt: *sub.ExpiredAt, NewExpiredAt: *sub.ExpiredAt - delta, CreatedAt: now.Unix()}
+	writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	err = db.WithContext(writeCtx).Transaction(func(tx *gorm.DB) error {
+		values := ScheduleValues(sc)
+		values["expired_at"] = log.NewExpiredAt
+		values["u"], values["d"], values["bonus_traffic"] = 0, 0, 0
+		values["transfer_enable"] = max(sub.TransferEnable-sub.BonusTraffic, 0)
+		result := Snapshot(tx, &sub).Where("u = ? AND d = ? AND transfer_enable = ? AND bonus_traffic = ? AND banned = 0", sub.U, sub.D, sub.TransferEnable, sub.BonusTraffic).Updates(values)
+		if result.Error != nil {
+			return result.Error
 		}
-		if err != nil {
-			return err
+		if result.RowsAffected != 1 {
+			return errScheduleChanged
 		}
-		if sub.TransferEnable > sub.U+sub.D {
-			return errTrafficRemaining
-		}
-		var plan *model.Plan
-		if sub.PlanID != nil {
-			var p model.Plan
-			if err := tx.Take(&p, *sub.PlanID).Error; err == nil {
-				plan = &p
-			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-		}
-		now, global := s.now(), s.Settings.Int("reset_traffic_method")
-		day := ResetDay(&sub, plan, global, now)
-		if day == nil {
-			return errNoNewPeriod
-		}
-		period := ResetPeriod(&sub, plan, global, now)
-		if period == nil {
-			return errNoNewPeriod
-		}
-		resetDay, resetPeriod := *day, *period
-		switch resetPeriod {
-		case 1:
-			resetDay, resetPeriod = 30, 30
-		case 30:
-		case 12:
-			resetDay, resetPeriod = 365, 365
-		case 365:
-		default:
-			return errInvalidPeriod
-		}
-		if resetDay <= 0 {
-			resetDay = resetPeriod
-		}
-		if sub.ExpiredAt == nil || int64(resetPeriod+1)*86400 >= *sub.ExpiredAt-now.Unix() {
-			return errNotEnoughTime
-		}
-		return tx.Model(&sub).Updates(map[string]any{
-			"expired_at": *sub.ExpiredAt - int64(resetDay)*86400, "u": 0, "d": 0,
-		}).Error
+		return tx.Create(&log).Error
 	})
 	if err == nil {
 		s.emitChanged(ctx, userID, id, hook.SubscriptionNewPeriod)

@@ -21,6 +21,7 @@ export interface AdminUser {
 }
 
 export interface Sub {
+  next_reset_at: number | null
   id: number
   user_id: number
   name: string

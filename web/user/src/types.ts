@@ -66,6 +66,8 @@ export interface Subscription {
   remind_traffic: boolean
   banned: boolean
   reset_day: number | null
+  next_reset_at: number | null
+  can_advance: boolean
   alive_ip: number
   subscribe_url: string
   allow_new_period: boolean

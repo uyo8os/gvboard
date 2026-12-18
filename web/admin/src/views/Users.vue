@@ -324,6 +324,7 @@ onMounted(() => {
       </template>
       <template #cell-expired_at="{ row }">
         <span :class="['whitespace-nowrap', expireInfo(row).tone]">{{ expireInfo(row).text }}</span>
+        <div v-if="row.primary?.next_reset_at" class="whitespace-nowrap text-xs text-muted-foreground">下次重置 {{ formatTime(row.primary.next_reset_at) }}</div>
       </template>
       <template #cell-balance="{ row }"><span class="tabular-nums">{{ formatMoney(row.balance) }}</span></template>
       <template #cell-commission_balance="{ row }"><span class="tabular-nums">{{ formatMoney(row.commission_balance) }}</span></template>

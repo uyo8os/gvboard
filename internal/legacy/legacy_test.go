@@ -530,6 +530,17 @@ func testUser(t *testing.T, e *env) {
 	// newPeriod 未开启
 	wantMsg(t, e.post("/api/v1/user/newPeriod", token, nil), http.StatusInternalServerError, e.zh("Renewal is not allowed"))
 
+	e.set(map[string]any{"allow_new_period": 1, "reset_traffic_method": 0})
+	if err := e.db.Model(primary).Updates(map[string]any{"expired_at": time.Now().AddDate(0, 5, 0).Unix(), "u": 3 << 30}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if r := e.post("/api/v1/user/newPeriod", token, nil); r.code != 200 || r.data() != true || len(r.body) != 1 {
+		t.Fatal(r.raw)
+	}
+	r = e.get("/api/v1/user/getSubscribe", token)
+	if r.obj(t)["next_reset_at"] == nil || strings.Contains(string(r.raw), "traffic_reset_") || e.sub(other.ID).TransferEnable != 999 {
+		t.Fatal(r.raw)
+	}
 	// 封禁后会话失效
 	e.db.Model(u).Update("banned", 1)
 	wantMsg(t, e.get("/api/v1/user/info", token), http.StatusForbidden, msgLoginRequired)

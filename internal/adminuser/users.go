@@ -54,6 +54,7 @@ func userOf(u *model.User) User {
 // Sub 管理端看到的订阅。
 type Sub struct {
 	model.Subscription
+	NextResetAt  *int64 `json:"next_reset_at"`
 	PlanName     string `json:"plan_name,omitempty"`
 	AliveIP      int64  `json:"alive_ip"`
 	SubscribeURL string `json:"subscribe_url"`
@@ -242,10 +243,13 @@ func (s *Service) subsOf(ctx context.Context, userIDs []int64, baseURL string) (
 	return out, nil
 }
 
-func (s *Service) sub(ctx context.Context, sub *model.Subscription, names map[int64]string, baseURL string) (*Sub, error) {
+func (s *Service) sub(ctx context.Context, sub *model.Subscription, names map[int64]model.Plan, baseURL string) (*Sub, error) {
 	v := &Sub{Subscription: *sub}
 	if sub.PlanID != nil {
-		v.PlanName = names[*sub.PlanID]
+		if plan, ok := names[*sub.PlanID]; ok {
+			v.PlanName = plan.Name
+			v.NextResetAt = subscription.NextResetAt(sub, &plan, s.Settings.Int("reset_traffic_method"), s.now())
+		}
 	}
 	var err error
 	if v.AliveIP, err = s.Subscriptions.AliveIP(ctx, sub.ID); err != nil {
@@ -257,14 +261,14 @@ func (s *Service) sub(ctx context.Context, sub *model.Subscription, names map[in
 	return v, nil
 }
 
-func planNames(db *gorm.DB) (map[int64]string, error) {
+func planNames(db *gorm.DB) (map[int64]model.Plan, error) {
 	var plans []model.Plan
-	if err := db.Select("id", "name").Find(&plans).Error; err != nil {
+	if err := db.Select("id", "name", "reset_traffic_method").Find(&plans).Error; err != nil {
 		return nil, err
 	}
-	out := make(map[int64]string, len(plans))
+	out := make(map[int64]model.Plan, len(plans))
 	for _, p := range plans {
-		out[p.ID] = p.Name
+		out[p.ID] = p
 	}
 	return out, nil
 }

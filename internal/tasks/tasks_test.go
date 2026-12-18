@@ -133,7 +133,7 @@ func ptr[T any](v T) *T { return &v }
 
 func TestJobs(t *testing.T) {
 	want := map[string]string{
-		"statistics": "10 0 * * *", "daily_report": "20 0 * * *", "reset_traffic": "0 0 * * *", "reset_log": "0 0 * * *",
+		"statistics": "10 0 * * *", "daily_report": "20 0 * * *", "reset_traffic": "0 0 * * *", "reset_traffic_personal": "* * * * *", "reset_log": "0 0 * * *",
 		"send_remind_mail": "30 11 * * *", "check_server": "*/5 * * * *",
 	}
 	jobs := (&Service{}).Jobs()
@@ -568,6 +568,122 @@ func TestCheckServerSwitch(t *testing.T) {
 		e.set(t, map[string]any{"server_offline_notify": 1})
 		if err := job(ctx); err != nil || len(e.notify.sent) != 1 {
 			t.Fatalf("开启后应通知：%v %+v", err, e.notify.sent)
+		}
+	})
+}
+
+func TestPersonalReset(t *testing.T) {
+	eachDriver(t, func(t *testing.T, e *env) {
+		ctx := context.Background()
+		p := model.Plan{Name: "测试", GroupID: 1, TransferEnable: 1, ResetTrafficMethod: ptr(0)}
+		e.create(t, &p)
+		_, sub := e.user(t, "period@example.com")
+		due := time.Date(2027, 1, 31, 12, 0, 0, 0, time.Local)
+		exp := due.AddDate(0, 6, 0).Unix()
+		sub.PlanID, sub.ExpiredAt = &p.ID, &exp
+		sub.U, sub.BonusTraffic, sub.TransferEnable = 88, 10, 110
+		sub.TrafficSchedule = model.TrafficSchedule{ResetAt: due.Unix(), ResetOffset: 43200, ResetPlanID: p.ID, ResetAnchor: exp + 43200}
+		save := func() {
+			if err := e.DB.Save(sub).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(used, next int64) {
+			var got model.Subscription
+			if err := e.DB.Take(&got, sub.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if got.U != used || got.ResetAt != next {
+				t.Fatalf("用量 %d 重置时间 %d, 期望 %d / %d", got.U, got.ResetAt, used, next)
+			}
+			*sub = got
+		}
+		run := func() {
+			if err := e.ResetPersonal(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save()
+		e.at = time.Date(2027, 1, 1, 0, 0, 0, 0, time.Local)
+		if _, err := e.ResetTraffic(ctx); err != nil {
+			t.Fatal(err)
+		}
+		check(88, due.Unix())
+		e.at = due.Add(-time.Second)
+		run()
+		check(88, due.Unix())
+		e.at = due
+		run()
+		next := time.Date(2027, 2, 28, 12, 0, 0, 0, time.Local).Unix()
+		check(0, next)
+		if sub.BonusTraffic != 0 || sub.TransferEnable != 100 {
+			t.Fatal("奖励流量未回收")
+		}
+		sub.U = 9
+		save()
+		run()
+		check(9, next)
+		e.at = time.Date(2027, 4, 2, 12, 0, 0, 0, time.Local)
+		run()
+		check(0, time.Date(2027, 4, 30, 12, 0, 0, 0, time.Local).Unix())
+		sub.U, sub.ResetAt, sub.ResetPlanID = 27, next, p.ID+1
+		save()
+		run()
+		check(27, 0)
+		if sub.TrafficSchedule != (model.TrafficSchedule{}) {
+			t.Fatal("旧套餐排期未清理")
+		}
+		if err := e.DB.Model(&p).Update("reset_traffic_method", 1).Error; err != nil {
+			t.Fatal(err)
+		}
+		sub.ExpiredAt = ptr(e.at.AddDate(0, 0, 10).Unix())
+		sub.TrafficSchedule = model.TrafficSchedule{ResetAt: e.at.Unix(), ResetOffset: 43200, ResetPlanID: p.ID, ResetMethod: 1, ResetAnchor: e.at.Unix() + 43200}
+		save()
+		run()
+		check(27, e.at.AddDate(0, 1, 0).Unix())
+	})
+}
+
+func TestPersonalCursor(t *testing.T) {
+	eachDriver(t, func(t *testing.T, e *env) {
+		ctx := context.Background()
+		p := model.Plan{Name: "month", GroupID: 1, TransferEnable: 1, ResetTrafficMethod: ptr(0)}
+		e.create(t, &p)
+		e.at = time.Date(2027, 1, 31, 12, 0, 0, 0, time.Local)
+		exp := e.at.AddDate(0, 6, 0).Unix()
+		rows := make([]model.Subscription, personalBatch+1)
+		for i := range rows {
+			key := fmt.Sprintf("cursor-%d", i)
+			rows[i] = model.Subscription{UUID: key, Token: key, UserID: 1, PlanID: &p.ID, ExpiredAt: &exp, U: 15, TransferEnable: 100, TrafficSchedule: model.TrafficSchedule{ResetAnchor: exp + 43200, ResetOffset: 43200, ResetAt: e.at.Unix(), ResetPlanID: p.ID}}
+		}
+		rows[0].ResetOffset = -1
+		e.create(t, &rows)
+		if err := e.ResetPersonal(ctx); err == nil {
+			t.Fatal("无效排期未报错")
+		}
+		var count int64
+		check := func(want int64) {
+			if err := e.DB.Model(&model.Subscription{}).Where("u = 15").Count(&count).Error; err != nil || count != want {
+				t.Fatal(count, err)
+			}
+		}
+		check(2)
+		if e.Cache.Exists(ctx, e.Cache.KeyOf(cache.KeyTrafficResetLock, nil)).Val() != 0 {
+			t.Fatal("个人排期不应持有全局锁")
+		}
+		if err := e.ResetPersonal(ctx); err != nil {
+			t.Fatal(err)
+		}
+		check(1)
+		stale := rows[1]
+		if err := e.DB.Model(&stale).Update("u", 16).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := e.resetOne(ctx, &stale, map[int64]int{p.ID: 0}, e.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.DB.Take(&stale, stale.ID).Error; err != nil || stale.U != 16 {
+			t.Fatal("陈旧游标重复重置", err)
 		}
 	})
 }

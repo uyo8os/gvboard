@@ -28,11 +28,7 @@ const expireText = computed(() => {
   if (!d) return t('sub.expired')
   return `${formatTime(s.expired_at, false)} · ${t('sub.expireIn', { n: d })}`
 })
-const resetText = computed(() => {
-  const d = props.sub.reset_day
-  if (d === null || d === undefined) return ''
-  return d === 0 ? t('sub.resetToday') : t('sub.resetIn', { n: d })
-})
+const resetText = computed(() => props.sub.next_reset_at ? t('sub.resetLabel') + ' ' + formatTime(props.sub.next_reset_at) : '')
 const barCls = computed(() =>
   pct.value >= 90
     ? '[&>[data-slot=progress-indicator]]:!bg-none [&>[data-slot=progress-indicator]]:bg-destructive'

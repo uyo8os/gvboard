@@ -52,6 +52,7 @@
     "Invalid code is incorrect": "验证码有误",
     "Email suffix is not in the Whitelist": "邮箱后缀不处于白名单中",
     "Gmail alias is not supported": "不支持 Gmail 别名邮箱",
+    "Traffic cycle changed, refresh and try again": "流量周期已变更或即将重置，请刷新后重试",
     "This email address is not supported": "不支持这个邮箱",
     "Registration has closed": "本站已关闭注册",
     "You must use the invitation code to register": "必须使用邀请码才可以注册",

@@ -301,6 +301,7 @@ const commissionTypes = [
                   <div>
                     <div class="text-xs text-muted-foreground">到期时间</div>
                     <div :class="expired(s) ? 'text-destructive' : ''">{{ expireText(s) }}</div>
+                    <div class="mt-1 text-xs text-muted-foreground">下次重置 {{ formatTime(s.next_reset_at) }}</div>
                   </div>
                   <div>
                     <div class="text-xs text-muted-foreground">权限组 / 设备</div>
