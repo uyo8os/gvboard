@@ -294,11 +294,28 @@ const restrictionLabels = { decoy_entry: '下发假入口' }
 const restrictionCols: Column[] = [
   { key: 'email', title: '用户' },
   { key: 'type', title: '类型' },
+  { key: 'op', title: '操作', align: 'right' },
 ]
 const restrictions = usePaged<Restriction>(async (current, page_size) => {
   const r = await admin.get<PageResult<Restriction>>('/subscribe-guard/restrictions', { current, page_size })
   return { rows: r.data, total: r.total }
 })
+
+async function releaseDecoy(row: Restriction) {
+  const ok = await confirm(
+    `确定解除 ${row.email} 的“下发假入口”限制吗？该账号的所有可用订阅下次拉取时将恢复真实入口。`,
+    () => admin.put(`/users/${row.user_id}`, { decoy_entry: 0 }),
+    '已解除下发假入口限制',
+    false,
+  )
+  if (!ok) return
+  const { page } = restrictions.pager
+  if (page > 1 && restrictions.rows.value.length === 1) {
+    await restrictions.setPage(page - 1)
+  } else {
+    await restrictions.load()
+  }
+}
 
 const tab = ref('rules')
 function onTab(v: string | number) {
@@ -446,11 +463,14 @@ onMounted(async () => {
           <template #cell-email="{ row }">
             <RouterLink
               :to="{ path: '/users', query: { id: row.user_id, tab: 'account' } }"
-              class="block max-w-64 truncate text-primary hover:underline"
+              class="block max-w-[calc(100vw-13rem)] truncate text-primary hover:underline sm:max-w-64"
               :title="row.email"
             >{{ row.email }}</RouterLink>
           </template>
           <template #cell-type="{ row }">{{ restrictionLabels[row.type] }}</template>
+          <template #cell-op="{ row }">
+            <Button v-if="row.type === 'decoy_entry'" variant="outline" size="sm" :disabled="restrictions.loading.value" @click="releaseDecoy(row)">解除</Button>
+          </template>
         </DataTable>
         <Pager :pager="restrictions.pager" @page="restrictions.setPage" @size="restrictions.setPageSize" />
       </TabsContent>
