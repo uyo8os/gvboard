@@ -49,6 +49,7 @@ interface Account {
   discount: number | null
   subscription_limit: number | null
   banned: boolean
+  decoy_entry: boolean
   is_admin: boolean
   is_staff: boolean
   consumption_restricted: boolean
@@ -77,6 +78,7 @@ async function load() {
       discount: u.discount,
       subscription_limit: u.subscription_limit,
       banned: !!u.banned,
+      decoy_entry: !!u.decoy_entry,
       is_admin: !!u.is_admin,
       is_staff: !!u.is_staff,
       consumption_restricted: !!u.consumption_restricted,
@@ -126,7 +128,7 @@ async function saveAccount() {
   if (a.commission_rate !== o.commission_rate) body.commission_rate = a.commission_rate
   if (a.discount !== o.discount) body.discount = a.discount
   if (a.subscription_limit !== o.subscription_limit) body.subscription_limit = a.subscription_limit
-  for (const k of ['banned', 'is_admin', 'is_staff', 'consumption_restricted'] as const) if (a[k] !== o[k]) body[k] = a[k] ? 1 : 0
+  for (const k of ['banned', 'decoy_entry', 'is_admin', 'is_staff', 'consumption_restricted'] as const) if (a[k] !== o[k]) body[k] = a[k] ? 1 : 0
   if (a.remarks !== o.remarks) body.remarks = a.remarks || null
   if (!Object.keys(body).length) {
     message.info('没有修改')
@@ -366,6 +368,7 @@ const commissionTypes = [
             <FormItem label="订阅数量上限"><NumInput v-model="acc.subscription_limit" :min="0" :max="1000" placeholder="跟随系统设置" /></FormItem>
             <div class="divide-y rounded-lg border sm:col-span-2">
               <label class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">账户状态（封禁） <BoolSwitch v-model="acc.banned" /></label>
+              <label class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">下发假入口 <BoolSwitch v-model="acc.decoy_entry" /></label>
               <label class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">是否管理员 <BoolSwitch v-model="acc.is_admin" /></label>
               <label class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">是否员工 <BoolSwitch v-model="acc.is_staff" /></label>
               <label class="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">消费限制 <BoolSwitch v-model="acc.consumption_restricted" /></label>

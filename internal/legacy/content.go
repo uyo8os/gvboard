@@ -185,19 +185,12 @@ func (m *Module) serverFetch(c *gin.Context) {
 	}
 	servers := []*phpx.Arr{}
 	if sub != nil {
-		avail, err := m.Subscribe.Available(ctx, sub)
+		list, err := m.Subscribe.VisibleServers(ctx, sub)
 		if err != nil {
 			m.fail(c, err)
 			return
 		}
-		if avail {
-			list, err := m.Subscribe.Servers(ctx, sub.GroupID)
-			if err != nil {
-				m.fail(c, err)
-				return
-			}
-			servers = append(servers, list...)
-		}
+		servers = append(servers, list...)
 	}
 	keys := phpx.New()
 	for _, r := range servers {

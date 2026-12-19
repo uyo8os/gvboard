@@ -63,7 +63,8 @@ func newServices(a *app.App) (*services, error) {
 	}
 	nodeapi.RegisterTask(a.Queue, sv.nodeAPI)
 	sv.subscribe = &subscribe.Service{
-		DB: a.DB, Cache: a.Cache, Settings: a.Settings, Linker: sv.subs.Linker, Log: a.Log.Named("subscribe"),
+		AppKey: a.Config.App.Key,
+		DB:     a.DB, Cache: a.Cache, Settings: a.Settings, Linker: sv.subs.Linker, Log: a.Log.Named("subscribe"),
 	}
 	sv.tickets = &ticket.Service{
 		DB: a.DB, Cache: a.Cache, Settings: a.Settings, Subscriptions: sv.subs, Mail: a.Mail,

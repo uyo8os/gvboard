@@ -737,6 +737,22 @@ func TestHTTP(t *testing.T) {
 			!strings.Contains(w.Body.String(), sub.Token) || !strings.Contains(w.Body.String(), "next_reset_at") || strings.Contains(w.Body.String(), "traffic_reset_") {
 			t.Fatalf("详情错误：%s", w.Body)
 		}
+		path := fmt.Sprintf("/users/%d", u.ID)
+		if w := do("PUT", path, `{"decoy_entry":1}`, userTok); w.Code != 404 {
+			t.Fatal("普通用户可以修改假入口", w.Code)
+		}
+		if w := do("PUT", path, `{"decoy_entry":2}`, adminTok); w.Code != 422 {
+			t.Fatal("无效假入口开关", w.Code)
+		}
+		for _, flag := range []string{"1", "0"} {
+			field := `"decoy_entry":` + flag
+			if w := do("PUT", path, "{"+field+"}", adminTok); w.Code != 200 {
+				t.Fatal(w.Code, w.Body)
+			}
+			if w := do("GET", path, "", adminTok); !strings.Contains(w.Body.String(), field) || strings.Count(w.Body.String(), `"decoy_entry"`) != 1 {
+				t.Fatal("开关应仅出现在管理端账号资料", w.Body)
+			}
+		}
 		if w := do("POST", "/users/generate", `{"email_suffix":"h.com","generate_count":2}`, adminTok); w.Code != 200 ||
 			!strings.HasPrefix(w.Body.String(), "\xEF\xBB\xBF账号,") || w.Header().Get("Content-Type") != "text/csv; charset=utf-8" {
 			t.Fatalf("批量生成接口错误：%d %s", w.Code, w.Body)

@@ -26,6 +26,15 @@ type ServerView struct {
 	CacheKey    string `json:"cache_key"`
 }
 
+// VisibleServers 为原生和兼容用户接口提供相同的节点可见性及入口策略。
+func (s *Service) VisibleServers(ctx context.Context, sub *model.Subscription) ([]*phpx.Arr, error) {
+	policy, err := s.policy(ctx, sub)
+	if err != nil {
+		return nil, err
+	}
+	return s.serversFor(ctx, sub, policy, "")
+}
+
 // UserServers 订阅可用的节点列表与 ETag（原项目 User\ServerController::fetch，ETag 算法一致）。订阅不可用时为空列表。
 func (s *Service) UserServers(ctx context.Context, userID, subID int64) ([]ServerView, string, error) {
 	var sub model.Subscription
@@ -36,15 +45,9 @@ func (s *Service) UserServers(ctx context.Context, userID, subID int64) ([]Serve
 	if err != nil {
 		return nil, "", err
 	}
-	var servers []*phpx.Arr
-	ok, err := s.Available(ctx, &sub)
+	servers, err := s.VisibleServers(ctx, &sub)
 	if err != nil {
 		return nil, "", err
-	}
-	if ok {
-		if servers, err = s.Servers(ctx, sub.GroupID); err != nil {
-			return nil, "", err
-		}
 	}
 	views := make([]ServerView, 0, len(servers))
 	keys := phpx.New()

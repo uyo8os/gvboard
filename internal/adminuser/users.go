@@ -32,6 +32,7 @@ type User struct {
 	Banned            int     `json:"banned"`
 	IsAdmin           int     `json:"is_admin"`
 	IsStaff           int     `json:"is_staff"`
+	DecoyEntry        int     `json:"decoy_entry"`
 	SpendRestricted   int     `json:"consumption_restricted"`
 	InviteUserID      *int64  `json:"invite_user_id"`
 	TelegramID        *int64  `json:"telegram_id"`
@@ -46,7 +47,7 @@ func userOf(u *model.User) User {
 	return User{
 		ID: u.ID, Email: u.Email, Balance: u.Balance, CommissionBalance: u.CommissionBalance,
 		CommissionType: u.CommissionType, CommissionRate: u.CommissionRate, Discount: u.Discount,
-		Banned: u.Banned, IsAdmin: u.IsAdmin, IsStaff: u.IsStaff, SpendRestricted: u.SpendRestricted,
+		Banned: u.Banned, DecoyEntry: u.DecoyEntry, IsAdmin: u.IsAdmin, IsStaff: u.IsStaff, SpendRestricted: u.SpendRestricted,
 		InviteUserID: u.InviteUserID,
 		TelegramID:   u.TelegramID, Remarks: u.Remarks, SubscriptionLimit: u.SubscriptionLimit,
 		LastLoginAt: u.LastLoginAt, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
@@ -354,6 +355,7 @@ type UpdateInput struct {
 	Banned            *int                   `json:"banned"`
 	IsAdmin           *int                   `json:"is_admin"`
 	IsStaff           *int                   `json:"is_staff"`
+	DecoyEntry        *int                   `json:"decoy_entry"`
 	SpendRestricted   *int                   `json:"consumption_restricted"`
 	Remarks           httpx.Optional[string] `json:"remarks"`
 	SubscriptionLimit httpx.Optional[int64]  `json:"subscription_limit"`
@@ -369,7 +371,7 @@ func percent(o httpx.Optional[int64]) bool {
 // Update 修改用户。actorID 为当前管理员，不能封禁自己或取消自己的管理员权限。
 // 封禁时立即删除全部登录会话（与原项目一致）。
 func (s *Service) Update(ctx context.Context, actorID, id int64, in UpdateInput) error {
-	if !flag(in.Banned) || !flag(in.IsAdmin) || !flag(in.IsStaff) || !flag(in.SpendRestricted) ||
+	if !flag(in.Banned) || !flag(in.DecoyEntry) || !flag(in.IsAdmin) || !flag(in.IsStaff) || !flag(in.SpendRestricted) ||
 		!percent(in.CommissionRate) || !percent(in.Discount) {
 		return errInvalid
 	}
@@ -417,7 +419,7 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, in UpdateInput)
 	}
 	for col, v := range map[string]*int{
 		"commission_type": in.CommissionType, "banned": in.Banned, "is_admin": in.IsAdmin, "is_staff": in.IsStaff,
-		"consumption_restricted": in.SpendRestricted,
+		"decoy_entry": in.DecoyEntry, "consumption_restricted": in.SpendRestricted,
 	} {
 		if v != nil {
 			values[col] = *v

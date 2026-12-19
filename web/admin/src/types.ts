@@ -9,6 +9,7 @@ export interface AdminUser {
   commission_rate: number | null
   discount: number | null
   banned: 0 | 1
+  decoy_entry: 0 | 1
   is_admin: 0 | 1
   is_staff: 0 | 1
   consumption_restricted: 0 | 1

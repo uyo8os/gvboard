@@ -486,6 +486,20 @@ func testHTTP(t *testing.T, e *env) {
 		t.Errorf("旧 App 配置接口不可用: %d", w.Code)
 	}
 
+	for _, enabled := range []int{1, 0} {
+		if err := e.svc.DB.Model(u).Update("decoy_entry", enabled).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{"/s/abc" + q + "&flag=clash", "/api/t1/client/app/config" + q, "/api/v1/client/subscribe" + q + "&flag=clash", "/api/v1/client/app/getConfig" + q} {
+			w := do(legacy, "GET", p, nil)
+			body := w.Body.String()
+			if w.Code != 200 || strings.Contains(body, "vmess.example.com") != (enabled == 0) ||
+				strings.Contains(body, e.svc.decoyIP(u.ID)) != (enabled == 1) || !strings.Contains(body, sub.UUID) ||
+				!strings.Contains(body, "port: 443") || strings.Contains(body, "decoy_entry") {
+				t.Fatalf("下发地址或凭据不正确: %s %d %d", p, enabled, w.Code)
+			}
+		}
+	}
 	path := "/api/t1/user/subscriptions/" + strconv.FormatInt(pubid.Encode(pubid.Subscription, sub.ID), 10) + "/servers"
 	if w := do(r, "GET", "/api/t1/user/subscriptions/"+strconv.FormatInt(sub.ID, 10)+"/servers",
 		map[string]string{"Authorization": userTok}); w.Code != http.StatusNotFound {
@@ -516,5 +530,12 @@ func testHTTP(t *testing.T, e *env) {
 	}
 	if w := do(r, "GET", path, map[string]string{"Authorization": userTok, "If-None-Match": etag}); w.Code != http.StatusNotModified {
 		t.Errorf("ETag 未变化应返回 304，实际 %d", w.Code)
+	}
+	if err := e.svc.DB.Model(u).Update("decoy_entry", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	w = do(r, "GET", path, map[string]string{"Authorization": userTok, "If-None-Match": etag})
+	if w.Code != 200 || w.Header().Get("ETag") == etag || strings.Contains(w.Body.String(), "decoy_entry") || strings.Contains(w.Body.String(), "vmess.example.com") {
+		t.Fatalf("用户节点列表缓存或字段错误: %d %s", w.Code, w.Body)
 	}
 }

@@ -714,6 +714,27 @@ func testMisc(t *testing.T, e *env) {
 		t.Errorf("ETag 命中应返回 304，实际 %d", r.code)
 	}
 
+	// 兼容接口直接返回节点配置，切换假入口时不能复用原 ETag。
+	node := model.ServerVmess{ServerBase: model.ServerBase{Name: "test", Host: "real.example.com", GroupID: model.IntList{1}, RouteID: model.IntList{}, Port: "443", ServerPort: 443, Show: 1, Rate: "1"}, Network: "tcp"}
+	if err := e.db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Model(primary).Updates(map[string]any{"group_id": 1, "transfer_enable": 100000, "expired_at": nil}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []int{0, 1, 0} {
+		if err := e.db.Model(u).Update("decoy_entry", enabled).Error; err != nil {
+			t.Fatal(err)
+		}
+		res := e.do(e.r, http.MethodGet, "/api/v1/user/server/fetch", nil, map[string]string{"Authorization": token, "If-None-Match": etag})
+		if res.code != 200 || len(res.list(t)) != 1 || strings.Contains(res.raw, "real.example.com") != (enabled == 0) || strings.Contains(res.raw, "decoy_entry") {
+			t.Fatalf("假入口切换 %d: %d %s", enabled, res.code, res.raw)
+		}
+		if info := e.get("/api/v1/user/getSubscribe", token); info.code != 200 || strings.Contains(info.raw, "decoy_entry") {
+			t.Fatalf("兼容订阅信息异常: %d %s", info.code, info.raw)
+		}
+		etag = res.hdr.Get("ETag")
+	}
 	// Telegram 未开启、配置
 	wantMsg(t, e.get("/api/v1/user/telegram/getBotInfo", token), http.StatusInternalServerError, e.zh("Telegram bot is not enabled"))
 	cfg := e.get("/api/v1/user/comm/config", token).obj(t)

@@ -28,6 +28,7 @@ var ErrToken = errors.New("invalid subscribe token")
 
 // Service 订阅下发服务。
 type Service struct {
+	AppKey   string `json:"-"`
 	DB       *gorm.DB
 	Cache    *cache.Cache
 	Settings *setting.Service
@@ -168,20 +169,25 @@ func (s *Service) totp(ctx context.Context, token string) (string, error) {
 	return sub.Token, nil
 }
 
-// Available 订阅可用：订阅未封禁、有流量、未到期，且所属用户未被封禁（决策 D45）。
-func (s *Service) Available(ctx context.Context, sub *model.Subscription) (bool, error) {
+type deliveryPolicy struct {
+	available bool
+	decoy     bool
+}
+
+// 每次下发都用同一次查询读取账号封禁和假入口状态，所有订阅（包括新开的）共用当前设置。
+func (s *Service) policy(ctx context.Context, sub *model.Subscription) (deliveryPolicy, error) {
 	if !subscription.Available(sub, s.now().Unix()) {
-		return false, nil
+		return deliveryPolicy{}, nil
 	}
 	var u model.User
-	err := s.DB.WithContext(ctx).Select("banned").Where("id = ?", sub.UserID).Take(&u).Error
+	err := s.DB.WithContext(ctx).Select("banned", "decoy_entry").Where("id = ?", sub.UserID).Take(&u).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, nil
+		return deliveryPolicy{}, nil
 	}
 	if err != nil {
-		return false, err
+		return deliveryPolicy{}, err
 	}
-	return u.Banned == 0, nil
+	return deliveryPolicy{available: u.Banned == 0, decoy: u.DecoyEntry == 1}, nil
 }
 
 // Request 订阅请求信息。
@@ -195,15 +201,15 @@ type Request struct {
 
 // Subscribe 生成订阅内容（对应原项目 ClientController::subscribe）。订阅不可用时返回 200 空内容（决策 D45）。
 func (s *Service) Subscribe(ctx context.Context, sub *model.Subscription, req Request) (*Response, error) {
-	ok, err := s.Available(ctx, sub)
+	policy, err := s.policy(ctx, sub)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
+	if !policy.available {
 		return text(""), nil
 	}
 	p, info := selectProtocol(s.protocols(), strings.ToLower(req.Flag))
-	return s.render(ctx, sub, req, p, info)
+	return s.render(ctx, sub, policy, req, p, info)
 }
 
 // Deliver 带风控与请求日志的下发（决策 D46）：规则 → 频率限制 → 可用判断 → 防分享 → 生成内容。
@@ -229,15 +235,15 @@ func (s *Service) Deliver(ctx context.Context, sub *model.Subscription, req Requ
 		finish()
 		return resp, nil
 	}
-	ok, err := s.Available(ctx, sub)
+	policy, err := s.policy(ctx, sub)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
+	if !policy.available {
 		v.result = model.SubscribeResultUnavailable
 		finish()
 		if app {
-			return s.appRender(ctx, sub, false)
+			return s.appRender(ctx, sub, policy)
 		}
 		return text(""), nil
 	}
@@ -253,9 +259,9 @@ func (s *Service) Deliver(ctx context.Context, sub *model.Subscription, req Requ
 	}
 	var resp *Response
 	if app {
-		resp, err = s.appRender(ctx, sub, true)
+		resp, err = s.appRender(ctx, sub, policy)
 	} else {
-		resp, err = s.render(ctx, sub, req, p, info)
+		resp, err = s.render(ctx, sub, policy, req, p, info)
 	}
 	if err != nil {
 		return nil, err
@@ -275,12 +281,11 @@ func blockResponse(action string) (bool, *Response) {
 	return false, nil
 }
 
-func (s *Service) render(ctx context.Context, sub *model.Subscription, req Request, p *Protocol, info bool) (*Response, error) {
-	servers, err := s.Servers(ctx, sub.GroupID)
+func (s *Service) render(ctx context.Context, sub *model.Subscription, policy deliveryPolicy, req Request, p *Protocol, info bool) (*Response, error) {
+	servers, err := s.serversFor(ctx, sub, policy, p.Name)
 	if err != nil {
 		return nil, err
 	}
-	servers = s.filterServers(ctx, sub, p.Name, servers)
 	if info && s.Settings.Bool("show_info_to_server_enable") && len(servers) > 0 {
 		day, err := s.resetDay(ctx, sub)
 		if err != nil {
@@ -305,15 +310,25 @@ func (s *Service) render(ctx context.Context, sub *model.Subscription, req Reque
 	return s.filterContent(ctx, sub, p.Name, resp), nil
 }
 
-// filterServers 插件过滤器 subscribe.servers。
-func (s *Service) filterServers(ctx context.Context, sub *model.Subscription, client string, servers []*phpx.Arr) []*phpx.Arr {
-	if s.Hooks == nil {
-		return servers
+// serversFor 订阅和 App 在插件筛选后替换入口，用户节点列表（client 为空）沿用原有的无插件流程。
+func (s *Service) serversFor(ctx context.Context, sub *model.Subscription, policy deliveryPolicy, client string) ([]*phpx.Arr, error) {
+	if !policy.available {
+		return nil, nil
 	}
-	v := hook.Apply(s.Hooks, ctx, hook.FilterSubscribeServers, hook.SubscribeServers{
-		UserID: sub.UserID, SubscriptionID: sub.ID, Client: client, Servers: servers,
-	})
-	return v.Servers
+	servers, err := s.Servers(ctx, sub.GroupID)
+	if err != nil {
+		return nil, err
+	}
+	if client != "" && s.Hooks != nil {
+		v := hook.Apply(s.Hooks, ctx, hook.FilterSubscribeServers, hook.SubscribeServers{
+			UserID: sub.UserID, SubscriptionID: sub.ID, Client: client, Servers: servers,
+		})
+		servers = v.Servers
+	}
+	if policy.decoy {
+		servers = decoyServers(servers, s.decoyIP(sub.UserID))
+	}
+	return servers, nil
 }
 
 // filterContent 插件过滤器 subscribe.content。
@@ -344,21 +359,18 @@ func (s *Service) resetDay(ctx context.Context, sub *model.Subscription) (*int, 
 
 // AppConfig App 内置 Clash 配置（原项目 AppController::getConfig）。订阅不可用时节点为空。
 func (s *Service) AppConfig(ctx context.Context, sub *model.Subscription) (*Response, error) {
-	ok, err := s.Available(ctx, sub)
+	policy, err := s.policy(ctx, sub)
 	if err != nil {
 		return nil, err
 	}
-	return s.appRender(ctx, sub, ok)
+	return s.appRender(ctx, sub, policy)
 }
 
-func (s *Service) appRender(ctx context.Context, sub *model.Subscription, available bool) (*Response, error) {
+func (s *Service) appRender(ctx context.Context, sub *model.Subscription, policy deliveryPolicy) (*Response, error) {
 	var err error
 	c := &Ctx{Context: ctx, svc: s, Sub: sub, AppName: s.Settings.String("app_name")}
-	if available {
-		if c.Servers, err = s.Servers(ctx, sub.GroupID); err != nil {
-			return nil, err
-		}
-		c.Servers = s.filterServers(ctx, sub, clientApp, c.Servers)
+	if c.Servers, err = s.serversFor(ctx, sub, policy, clientApp); err != nil {
+		return nil, err
 	}
 	resp, err := appConfig(c)
 	if err != nil {
