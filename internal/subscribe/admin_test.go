@@ -65,7 +65,7 @@ func testGuardAdminHTTP(t *testing.T, e *env) {
 		}
 	}
 
-	for _, p := range []string{"/subscribe-guard/rules", "/subscribe-guard/logs", "/subscribe-templates"} {
+	for _, p := range []string{"/subscribe-guard/rules", "/subscribe-guard/logs", "/subscribe-guard/restrictions", "/subscribe-templates"} {
 		if w := do("GET", p, "", userTok); w.Code != http.StatusNotFound {
 			t.Errorf("普通用户访问 %s 应 404，实际 %d", p, w.Code)
 		}
@@ -167,6 +167,45 @@ func testGuardAdminHTTP(t *testing.T, e *env) {
 	data(do("POST", "/subscribe-guard/logs/clean", "", adminTok), &cleaned)
 	if cleaned.Deleted != 1 {
 		t.Errorf("应清理 1 条过期日志，实际 %d", cleaned.Deleted)
+	}
+
+	// 限制管理只看当前账号开关，多订阅不重复，其他类型的限制不计入。
+	const restrictions = "/subscribe-guard/restrictions"
+	var restricted struct {
+		Data  []restriction
+		Total int64
+	}
+	data(do("GET", restrictions, "", adminTok), &restricted)
+	if restricted.Total != 0 || restricted.Data == nil || len(restricted.Data) != 0 {
+		t.Fatalf("未限制时应返回空列表: %+v", restricted)
+	}
+	other, _ := e.newSub(t, "other@x.com")
+	if err := e.svc.DB.Model(other).Update("consumption_restricted", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	extra := *sub
+	extra.ID, extra.IsPrimary, extra.Token, extra.UUID = 0, 0, "guard-extra", "c349bbc7-bd64-418e-a837-f378d64c4823"
+	e.create(t, &extra)
+	if err := e.svc.DB.Model(&model.User{}).Where("id IN ?", []int64{admin.ID, normal.ID}).Update("decoy_entry", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []*model.User{normal, admin} {
+		data(do("GET", fmt.Sprintf("%s?current=%d&page_size=1", restrictions, i+1), "", adminTok), &restricted)
+		if restricted.Total != 2 || len(restricted.Data) != 1 || restricted.Data[0] != (restriction{UserID: want.ID, Email: want.Email, Type: "decoy_entry"}) {
+			t.Fatalf("限制管理分页错误: %+v", restricted)
+		}
+	}
+	if err := e.svc.DB.Model(normal).Update("decoy_entry", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	data(do("GET", restrictions, "", adminTok), &restricted)
+	if restricted.Total != 1 || len(restricted.Data) != 1 || restricted.Data[0].UserID != admin.ID {
+		t.Fatalf("解除限制后列表错误: %+v", restricted)
+	}
+	for _, query := range []string{"?current=0", "?page_size=101"} {
+		if w := do("GET", restrictions+query, "", adminTok); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("限制管理分页参数 %s 应返回 422，实际 %d", query, w.Code)
+		}
 	}
 
 	// 订阅模板

@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"gvboard/internal/httpx"
+	"gvboard/internal/model"
 	"gvboard/internal/server"
 )
 
@@ -75,6 +76,7 @@ var errAdminInvalid = httpx.Validation("参数有误")
 //	POST   subscribe-guard/logs/clean        立即清理超过保留天数的日志
 //	GET    subscribe-guard/stats             按订阅汇总（hours、order=ips|requests、limit）
 //	GET    subscribe-guard/invalid           每天的无效 token 请求次数（days）
+//	GET    subscribe-guard/restrictions     当前受限账号（分页）
 //	GET    subscribe-templates               订阅模板与内置默认内容
 func (m *Module) registerAdmin(r *server.Router) {
 	a := m.Auth.AdminGroup(r.API, func() string { return m.Svc.Settings.String("secure_path") })
@@ -88,6 +90,7 @@ func (m *Module) registerAdmin(r *server.Router) {
 	a.POST("/subscribe-guard/logs/clean", m.adminCleanLogs)
 	a.GET("/subscribe-guard/stats", m.adminStats)
 	a.GET("/subscribe-guard/invalid", m.adminInvalid)
+	a.GET("/subscribe-guard/restrictions", m.adminRestrictions)
 	a.GET("/subscribe-templates", m.adminTemplates)
 }
 
@@ -186,6 +189,33 @@ func (m *Module) adminInvalid(c *gin.Context) {
 	}
 	counts, err := m.Svc.InvalidCounts(c.Request.Context(), int(days))
 	adminRespond(c, counts, err)
+}
+
+type restriction struct {
+	UserID int64  `json:"user_id"`
+	Email  string `json:"email"`
+	Type   string `json:"type"`
+}
+
+// 按账号当前开关查询，不依赖订阅请求日志，也不会因多订阅重复列出同一用户。
+func (m *Module) adminRestrictions(c *gin.Context) {
+	current, ok1 := queryInt(c, "current", 1, 1, 1000000)
+	size, ok2 := queryInt(c, "page_size", 20, 1, 100)
+	if !ok1 || !ok2 {
+		httpx.Fail(c, errAdminInvalid)
+		return
+	}
+
+	db := m.Svc.DB.WithContext(c.Request.Context()).Model(&model.User{}).Where("decoy_entry = 1")
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	rows := []restriction{}
+	err := db.Select("id AS user_id, email, 'decoy_entry' AS type").Order("id DESC").
+		Offset(int((current - 1) * size)).Limit(int(size)).Find(&rows).Error
+	adminRespond(c, gin.H{"data": rows, "total": total}, err)
 }
 
 func (m *Module) adminTemplates(c *gin.Context) {

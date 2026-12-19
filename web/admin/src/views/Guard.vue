@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { PlusIcon, RefreshCwIcon, PencilIcon, Trash2Icon, Loader2Icon, SearchIcon, EraserIcon, InfoIcon } from '@lucide/vue'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -284,11 +284,28 @@ const invalidChart = computed(() => {
   }
 })
 
+// ---------- 限制管理 ----------
+interface Restriction {
+  user_id: number
+  email: string
+  type: 'decoy_entry'
+}
+const restrictionLabels = { decoy_entry: '下发假入口' }
+const restrictionCols: Column[] = [
+  { key: 'email', title: '用户' },
+  { key: 'type', title: '类型' },
+]
+const restrictions = usePaged<Restriction>(async (current, page_size) => {
+  const r = await admin.get<PageResult<Restriction>>('/subscribe-guard/restrictions', { current, page_size })
+  return { rows: r.data, total: r.total }
+})
+
 const tab = ref('rules')
 function onTab(v: string | number) {
   if (v === 'logs' && !logs.rows.value.length) logs.load()
   if (v === 'stats' && !stats.rows.value.length) stats.load()
   if (v === 'invalid' && !invalid.rows.value.length) invalid.load()
+  if (v === 'restrictions') restrictions.reload()
 }
 
 onMounted(async () => {
@@ -302,11 +319,12 @@ onMounted(async () => {
     <PageHeader title="订阅风控" description="按规则拦截或记录订阅请求，并统计订阅的使用情况。" />
 
     <Tabs v-model="tab" @update:model-value="onTab">
-      <TabsList class="mb-4">
+      <TabsList class="mb-4 max-w-full justify-start overflow-x-auto max-sm:h-10 max-sm:w-full max-sm:*:flex-auto max-sm:*:px-1 max-sm:*:text-[clamp(12px,3.8vw,14px)]">
         <TabsTrigger value="rules">规则</TabsTrigger>
         <TabsTrigger value="logs">请求日志</TabsTrigger>
         <TabsTrigger value="stats">订阅统计</TabsTrigger>
         <TabsTrigger value="invalid">无效请求</TabsTrigger>
+        <TabsTrigger value="restrictions">限制管理</TabsTrigger>
       </TabsList>
 
       <TabsContent value="rules">
@@ -421,6 +439,20 @@ onMounted(async () => {
             <div v-else class="h-80"><VChart :option="invalidChart" autoresize /></div>
           </CardContent>
         </Card>
+      </TabsContent>
+
+      <TabsContent value="restrictions">
+        <DataTable :columns="restrictionCols" :rows="restrictions.rows.value" :loading="restrictions.loading.value" row-key="user_id">
+          <template #cell-email="{ row }">
+            <RouterLink
+              :to="{ path: '/users', query: { id: row.user_id, tab: 'account' } }"
+              class="block max-w-64 truncate text-primary hover:underline"
+              :title="row.email"
+            >{{ row.email }}</RouterLink>
+          </template>
+          <template #cell-type="{ row }">{{ restrictionLabels[row.type] }}</template>
+        </DataTable>
+        <Pager :pager="restrictions.pager" @page="restrictions.setPage" @size="restrictions.setPageSize" />
       </TabsContent>
     </Tabs>
 
