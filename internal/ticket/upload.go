@@ -3,8 +3,10 @@ package ticket
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -30,11 +32,12 @@ import (
 )
 
 var (
-	errBadImage   = httpx.Validation("Invalid or unsupported ticket image")
-	errLargeImage = httpx.Validation("Ticket image exceeds the upload limit")
-	errImageHost  = &httpx.Error{Status: http.StatusBadGateway, Code: 502, Msg: "Ticket image upload failed, please try again later"}
-	imagePath     = regexp.MustCompile(`^/i/[0-9a-f]{32}\.(jpg|png)$`)
-	imageClient   = newImageClient()
+	errImageAddress = errors.New("blocked image address")
+	errBadImage     = httpx.Validation("Invalid or unsupported ticket image")
+	errLargeImage   = httpx.Validation("Ticket image exceeds the upload limit")
+	errImageHost    = &httpx.Error{Status: http.StatusBadGateway, Code: 502, Msg: "Ticket image upload failed, please try again later"}
+	imagePath       = regexp.MustCompile(`^/i/[0-9a-f]{32}\.(jpg|png)$`)
+	imageClient     = newImageClient()
 	// 限制并发读取和外发的文件总量，超过时不排队占用请求内存。
 	imageSlots = make(chan struct{}, 8)
 )
@@ -44,15 +47,15 @@ func checkImageAddress(_, address string, _ syscall.RawConn) error {
 	ap, err := netip.ParseAddrPort(address)
 	ip := ap.Addr().Unmap()
 	if err != nil || ap.Port() != 443 || ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-		return errors.New("invalid image host")
+		return errImageAddress
 	}
 	for _, network := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "2001::/23", "2001:db8::/32", "2002::/16"} {
 		if netip.MustParsePrefix(network).Contains(ip) {
-			return errors.New("reserved image host")
+			return errImageAddress
 		}
 	}
 	if ip.Is6() && !netip.MustParsePrefix("2000::/3").Contains(ip) {
-		return errors.New("invalid IPv6 image host")
+		return errImageAddress
 	}
 	return nil
 }
@@ -60,7 +63,13 @@ func checkImageAddress(_, address string, _ syscall.RawConn) error {
 func newImageClient() *http.Client {
 	dialer := &net.Dialer{Timeout: 8 * time.Second, Control: checkImageAddress}
 	return &http.Client{
-		Transport:     &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 8 * time.Second, IdleConnTimeout: time.Minute, MaxResponseHeaderBytes: 32 << 10},
+		Transport: &http.Transport{
+			DialContext:            dialer.DialContext,
+			ForceAttemptHTTP2:      true,
+			TLSHandshakeTimeout:    8 * time.Second,
+			IdleConnTimeout:        time.Minute,
+			MaxResponseHeaderBytes: 32 << 10,
+		},
 		Timeout:       28 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -160,6 +169,34 @@ func readTicketImage(r *http.Request, cfg setting.TicketImageConfig) ([]byte, st
 	return data, mime, nil
 }
 
+// httpx.Fail 记录完整错误，只将固定的 errImageHost 提示返回给用户。
+// 不记录 URL、原始连接错误或响应正文，避免暴露上传凭据和图片链接。
+func imageHostError(reason string) error {
+	return fmt.Errorf("cpng %s: %w", reason, errImageHost)
+}
+
+func imageConnectionError(err error) error {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var netErr net.Error
+	switch {
+	case errors.Is(err, errImageAddress):
+		return imageHostError("解析到非公网地址，已阻止连接")
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return imageHostError("连接被拒绝")
+	case errors.Is(err, syscall.ECONNRESET):
+		return imageHostError("连接被重置")
+	case errors.As(err, &dns):
+		return imageHostError("DNS 解析失败")
+	case errors.As(err, &cert):
+		return imageHostError("TLS 证书校验失败")
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return imageHostError("连接或上传超时")
+	default:
+		return imageHostError("连接失败")
+	}
+}
+
 // cpng 只接收 token 和 image，不转发用户凭据、原文件名或工单内容。
 func sendTicketImage(ctx context.Context, client *http.Client, cfg setting.TicketImageConfig, data []byte, mime string) (string, error) {
 	var buf bytes.Buffer
@@ -192,11 +229,10 @@ func sendTicketImage(ctx context.Context, client *http.Client, cfg setting.Ticke
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", errImageHost
+		return "", imageConnectionError(err)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
-	case http.StatusOK:
 	case http.StatusRequestEntityTooLarge:
 		return "", errLargeImage
 	case http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
@@ -204,13 +240,21 @@ func sendTicketImage(ctx context.Context, client *http.Client, cfg setting.Ticke
 	case http.StatusTooManyRequests:
 		return "", errUploadBusy
 	default:
-		return "", errImageHost
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", imageHostError(fmt.Sprintf("上传接口返回 HTTP %d", resp.StatusCode))
+		}
 	}
 	const maxReply = 64 << 10
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxReply+1))
 	var payload map[string]any
-	if err != nil || len(body) > maxReply || json.Unmarshal(body, &payload) != nil || payload["result"] != "success" {
-		return "", errImageHost
+	if err != nil || len(body) > maxReply {
+		return "", imageHostError("响应读取失败或超过 64 KiB")
+	}
+	if json.Unmarshal(body, &payload) != nil {
+		return "", imageHostError("响应不是有效的 JSON")
+	}
+	if payload["result"] != "success" {
+		return "", imageHostError("响应中 result 不是 success")
 	}
 	var field any = payload
 	for _, key := range strings.Split(cfg.ResponseField, ".") {
@@ -218,13 +262,26 @@ func sendTicketImage(ctx context.Context, client *http.Client, cfg setting.Ticke
 		field = obj[key]
 	}
 	link, _ := field.(string)
-	if !setting.ValidImageURL(link) {
-		return "", errImageHost
+	if link == "" {
+		return "", imageHostError("未找到图片地址，请检查响应字段（默认 url）")
 	}
-	u, _ := url.Parse(link)
-	api, _ := url.Parse(cfg.APIURL)
-	if !strings.EqualFold(u.Hostname(), api.Hostname()) || !imagePath.MatchString(u.EscapedPath()) {
-		return "", errImageHost
+	return ticketImageLink(req.URL, link)
+}
+
+// cpng 返回的是 base_url 加图片路径。未配置时 base_url 默认为本机地址，
+// 部分反向代理后端还会返回同域 HTTP。仅取规范的图片路径，始终使用已校验的
+// HTTPS 上传站点作为对外地址，不跟随响应中的其他地址或跳转。
+func ticketImageLink(api *url.URL, link string) (string, error) {
+	u, err := url.Parse(link)
+	if err != nil || u.User != nil || strings.ContainsAny(link, "?#") || !imagePath.MatchString(u.EscapedPath()) {
+		return "", imageHostError("图片 URL 无效，请检查 base_url")
 	}
-	return link, nil
+	switch {
+	case u.Scheme == "http" && u.Host == "127.0.0.1:1901":
+	case u.Scheme == "http" && strings.EqualFold(u.Host, api.Hostname()):
+	case setting.ValidImageURL(link) && strings.EqualFold(u.Hostname(), api.Hostname()):
+	default:
+		return "", imageHostError("图片 URL 域名或协议不符，请检查 base_url")
+	}
+	return "https://" + api.Host + u.Path, nil
 }

@@ -3,14 +3,18 @@ package ticket
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -65,6 +69,76 @@ func TestImageResponse(t *testing.T) {
 		got, err := sendTicketImage(context.Background(), cl, cfg, []byte("test"), "image/png")
 		if (err == nil) != tc.ok || (tc.ok && got != testImageURL) || calls != 1 || strings.Contains(fmt.Sprint(err), "secret") {
 			t.Fatalf("status=%d got=%s err=%v calls=%d", tc.status, got, err, calls)
+		}
+	}
+}
+
+func TestCpngUploadURLs(t *testing.T) {
+	cfg := setting.NewStatic(map[string]any{"ticket_image_upload_api_url": "https://img.example.com/api/upload"}).TicketImages()
+	for _, tc := range []struct {
+		origin, ext, mime string
+		status            int
+	}{
+		{"http://127.0.0.1:1901", "png", "image/png", 200},
+		{"http://127.0.0.1:1901", "jpg", "image/jpeg", 200},
+		{"http://img.example.com", "jpg", "image/jpeg", 200},
+		{"https://img.example.com", "png", "image/png", 201},
+	} {
+		path := "/i/58ab9d91f3b44f048da67783f1ac3012." + tc.ext
+		client := &http.Client{Transport: imageTransport(func(*http.Request) (*http.Response, error) {
+			body := `{"result":"success","url":"` + tc.origin + path + `"}`
+			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		link, err := sendTicketImage(context.Background(), client, cfg, []byte("test"), tc.mime)
+		if err != nil || link != "https://img.example.com"+path {
+			t.Fatalf("cpng %s got %q err=%v", tc.origin, link, err)
+		}
+	}
+}
+
+func TestCpngConnectionErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		reason string
+	}{
+		{errImageAddress, "非公网"},
+		{&net.DNSError{Name: "img.example.com"}, "DNS"},
+		{&tls.CertificateVerificationError{Err: errors.New("private-certificate")}, "TLS"},
+		{context.DeadlineExceeded, "超时"},
+	} {
+		err := imageConnectionError(&url.Error{Op: "Post", URL: "https://img.example.com/api/upload", Err: tc.err})
+		if !errors.Is(err, errImageHost) || !strings.Contains(err.Error(), tc.reason) || strings.Contains(err.Error(), "img.example.com") || strings.Contains(err.Error(), "private-certificate") {
+			t.Errorf("want %s, got %v", tc.reason, err)
+		}
+	}
+}
+
+func TestCpngDiagnostics(t *testing.T) {
+	cfg := setting.NewStatic(map[string]any{"ticket_image_upload_api_url": "https://img.example.com/api/upload", "ticket_image_upload_token": "private-token"}).TicketImages()
+	for _, tc := range []struct {
+		status       int
+		body, reason string
+	}{
+		{401, "private-token", "401"},
+		{403, "private-token", "403"},
+		{503, "private-token", "503"},
+		{200, "private-token", "JSON"},
+		{200, `{"result":"success","url":"https://other.example/i/58ab9d91f3b44f048da67783f1ac3012.jpg"}`, "base_url"},
+		{200, `{"result":"success","url":"http://127.0.0.1:1901/i/58ab9d91f3b44f048da67783f1ac3012.png?private-token"}`, "URL"},
+		{200, `{"result":"success","url":"http://127.0.0.1:1901/admin"}`, "URL"},
+		{200, `{"result":"success","url":"http://127.0.0.1:1901.evil.example/i/58ab9d91f3b44f048da67783f1ac3012.jpg"}`, "URL"},
+		{200, `{"result":"success","data":{"url":"private-token"}}`, "响应字段"},
+		{0, "", "连接"},
+	} {
+		client := &http.Client{Transport: imageTransport(func(*http.Request) (*http.Response, error) {
+			if tc.status == 0 {
+				return nil, errors.New("private-token")
+			}
+			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+		})}
+		_, err := sendTicketImage(context.Background(), client, cfg, []byte("test"), "image/png")
+		if !errors.Is(err, errImageHost) || !strings.Contains(err.Error(), tc.reason) || strings.Contains(err.Error(), "private-token") || strings.Contains(err.Error(), "img.example.com") {
+			t.Errorf("want %s, got %v", tc.reason, err)
 		}
 	}
 }
@@ -139,6 +213,9 @@ func TestTicketUpload(t *testing.T) {
 				rec := httptest.NewRecorder()
 				r.Engine.ServeHTTP(rec, req)
 				body := rec.Body.String()
+				if want == 502 && (strings.Contains(body, "cpng") || strings.Contains(body, "401")) {
+					t.Fatalf("图床内部错误泄露给用户: %s", body)
+				}
 				if rec.Code != want || strings.Contains(body, "fake-upload-secret") || strings.Contains(body, "not forwarded") || (want == 200 && !strings.Contains(body, testImageURL)) {
 					t.Fatalf("want %d got %d %s", want, rec.Code, body)
 				}
@@ -171,6 +248,10 @@ func TestTicketUpload(t *testing.T) {
 				t.Fatal(err)
 			}
 			post(path, token, 400, pngBytes)
+			imageClient.Transport = imageTransport(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 401, Body: io.NopCloser(strings.NewReader("fake-upload-secret"))}, nil
+			})
+			post("", token, 502, pngBytes)
 			if calls != 2 {
 				t.Fatalf("unexpected upstream calls %d", calls)
 			}
