@@ -238,6 +238,7 @@ interface SubStat {
   subscription_id: number
   subscription_name: string
   user_id: number
+  email: string
   ips: number
   requests: number
   blocked: number
@@ -394,7 +395,10 @@ onMounted(async () => {
         <DataTable :columns="statCols" :rows="stats.rows.value" :loading="stats.loading.value" row-key="subscription_id">
           <template #cell-subscription_id="{ row }"><span class="block max-w-56 truncate" :title="subLabel(row)">{{ subLabel(row) }}</span></template>
           <template #cell-user_id="{ row }">
-            <button type="button" class="tabular-nums hover:text-primary" @click="router.push({ path: '/users', query: { id: row.user_id } })">#{{ row.user_id }}</button>
+            <button v-if="row.email" type="button" class="block max-w-64 truncate text-left text-primary hover:underline" :title="row.email" @click="viewUser(row.user_id)">
+              {{ row.email }}
+            </button>
+            <span v-else class="text-muted-foreground">—</span>
           </template>
           <template #cell-ips="{ row }"><span class="font-medium tabular-nums">{{ row.ips }}</span></template>
           <template #cell-requests="{ row }"><span class="tabular-nums">{{ row.requests }}</span></template>

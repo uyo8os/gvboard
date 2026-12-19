@@ -149,7 +149,8 @@ func testGuardAdminHTTP(t *testing.T, e *env) {
 	}
 	var stats []SubStat
 	data(do("GET", "/subscribe-guard/stats?hours=24", "", adminTok), &stats)
-	if len(stats) != 1 || stats[0].IPs != 2 || stats[0].Requests != 3 || stats[0].Blocked != 1 {
+	if len(stats) != 1 || stats[0].UserID != admin.ID || stats[0].Email != admin.Email ||
+		stats[0].IPs != 2 || stats[0].Requests != 3 || stats[0].Blocked != 1 {
 		t.Errorf("统计错误：%+v", stats)
 	}
 	for _, q := range []string{"hours=0", "limit=500", "order=x"} {

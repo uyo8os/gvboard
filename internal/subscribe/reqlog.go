@@ -215,6 +215,21 @@ type LogView struct {
 	SubscriptionName string `json:"subscription_name"`
 }
 
+// userEmails 批量查询请求日志和订阅统计中用户的当前邮箱，已删除用户没有对应项。
+func (s *Service) userEmails(ctx context.Context, ids []int64) (map[int64]string, error) {
+	var users []model.User
+	if len(ids) > 0 {
+		if err := s.DB.WithContext(ctx).Select("id", "email").Where("id IN ?", ids).Find(&users).Error; err != nil {
+			return nil, err
+		}
+	}
+	emails := make(map[int64]string, len(users))
+	for _, u := range users {
+		emails[u.ID] = u.Email
+	}
+	return emails, nil
+}
+
 // subscriptionNames 订阅显示名：有名称用名称，否则用其当前套餐名（与管理端其他页面一致）；订阅已删除时没有对应项。
 func (s *Service) subscriptionNames(ctx context.Context, ids []int64) (map[int64]string, error) {
 	out := map[int64]string{}
@@ -320,15 +335,9 @@ func (s *Service) Logs(ctx context.Context, q LogQuery) (*LogPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	var users []model.User
-	if len(ids) > 0 {
-		if err := s.DB.WithContext(ctx).Select("id", "email").Where("id IN ?", ids).Find(&users).Error; err != nil {
-			return nil, err
-		}
-	}
-	emails := make(map[int64]string, len(users))
-	for _, u := range users {
-		emails[u.ID] = u.Email
+	emails, err := s.userEmails(ctx, ids)
+	if err != nil {
+		return nil, err
 	}
 	for _, r := range rows {
 		out.Data = append(out.Data, LogView{SubscribeLog: r, Email: emails[r.UserID], SubscriptionName: names[r.SubscriptionID]})
@@ -341,6 +350,7 @@ type SubStat struct {
 	SubscriptionID   int64  `json:"subscription_id"`
 	SubscriptionName string `json:"subscription_name" gorm:"-"`
 	UserID           int64  `json:"user_id"`
+	Email            string `json:"email" gorm:"-"`
 	IPs              int64  `json:"ips"`
 	Requests         int64  `json:"requests"`
 	Blocked          int64  `json:"blocked"`
@@ -372,14 +382,21 @@ func (s *Service) SubStats(ctx context.Context, since int64, orderBy string, lim
 		out = []SubStat{}
 	}
 	ids := make([]int64, 0, len(out))
+	userIDs := make([]int64, 0, len(out))
 	for _, st := range out {
 		ids = append(ids, st.SubscriptionID)
+		userIDs = append(userIDs, st.UserID)
 	}
 	names, err := s.subscriptionNames(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
+	emails, err := s.userEmails(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
+		out[i].Email = emails[out[i].UserID]
 		out[i].SubscriptionName = names[out[i].SubscriptionID]
 	}
 	return out, nil
