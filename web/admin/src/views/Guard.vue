@@ -285,12 +285,23 @@ const invalidChart = computed(() => {
 })
 
 // ---------- 限制管理 ----------
+const restrictionTypes = {
+  decoy_entry: {
+    label: '下发假入口',
+    effect: '该账号的所有可用订阅下次拉取时将恢复真实入口。',
+    update: { decoy_entry: 0 },
+  },
+  consumption_restricted: {
+    label: '消费限制',
+    effect: '该账号可重新下单，自动续费将按原有规则执行。',
+    update: { consumption_restricted: 0 },
+  },
+}
 interface Restriction {
   user_id: number
   email: string
-  type: 'decoy_entry'
+  type: keyof typeof restrictionTypes
 }
-const restrictionLabels = { decoy_entry: '下发假入口' }
 const restrictionCols: Column[] = [
   { key: 'email', title: '用户' },
   { key: 'type', title: '类型' },
@@ -301,11 +312,12 @@ const restrictions = usePaged<Restriction>(async (current, page_size) => {
   return { rows: r.data, total: r.total }
 })
 
-async function releaseDecoy(row: Restriction) {
+async function releaseRestriction(row: Restriction) {
+  const { label, effect, update } = restrictionTypes[row.type]
   const ok = await confirm(
-    `确定解除 ${row.email} 的“下发假入口”限制吗？该账号的所有可用订阅下次拉取时将恢复真实入口。`,
-    () => admin.put(`/users/${row.user_id}`, { decoy_entry: 0 }),
-    '已解除下发假入口限制',
+    `确定解除 ${row.email} 的“${label}”吗？${effect}`,
+    () => admin.put(`/users/${row.user_id}`, update),
+    `已解除${label}`,
     false,
   )
   if (!ok) return
@@ -459,7 +471,7 @@ onMounted(async () => {
       </TabsContent>
 
       <TabsContent value="restrictions">
-        <DataTable :columns="restrictionCols" :rows="restrictions.rows.value" :loading="restrictions.loading.value" row-key="user_id">
+        <DataTable :columns="restrictionCols" :rows="restrictions.rows.value" :loading="restrictions.loading.value" :row-key="(row: Restriction) => `${row.user_id}-${row.type}`">
           <template #cell-email="{ row }">
             <RouterLink
               :to="{ path: '/users', query: { id: row.user_id, tab: 'account' } }"
@@ -467,9 +479,9 @@ onMounted(async () => {
               :title="row.email"
             >{{ row.email }}</RouterLink>
           </template>
-          <template #cell-type="{ row }">{{ restrictionLabels[row.type] }}</template>
+          <template #cell-type="{ row }">{{ restrictionTypes[row.type]?.label }}</template>
           <template #cell-op="{ row }">
-            <Button v-if="row.type === 'decoy_entry'" variant="outline" size="sm" :disabled="restrictions.loading.value" @click="releaseDecoy(row)">解除</Button>
+            <Button v-if="restrictionTypes[row.type]?.update" variant="outline" size="sm" :disabled="restrictions.loading.value" @click="releaseRestriction(row)">解除</Button>
           </template>
         </DataTable>
         <Pager :pager="restrictions.pager" @page="restrictions.setPage" @size="restrictions.setPageSize" />

@@ -197,7 +197,7 @@ type restriction struct {
 	Type   string `json:"type"`
 }
 
-// 按账号当前开关查询，不依赖订阅请求日志，也不会因多订阅重复列出同一用户。
+// 每个账号的每种生效限制各占一行，合并后统一计数和分页。
 func (m *Module) adminRestrictions(c *gin.Context) {
 	current, ok1 := queryInt(c, "current", 1, 1, 1000000)
 	size, ok2 := queryInt(c, "page_size", 20, 1, 100)
@@ -206,14 +206,17 @@ func (m *Module) adminRestrictions(c *gin.Context) {
 		return
 	}
 
-	db := m.Svc.DB.WithContext(c.Request.Context()).Model(&model.User{}).Where("decoy_entry = 1")
+	db := m.Svc.DB.WithContext(c.Request.Context())
+	decoy := db.Model(&model.User{}).Select("id AS user_id, email, 'decoy_entry' AS type").Where("decoy_entry = 1")
+	spend := db.Model(&model.User{}).Select("id AS user_id, email, 'consumption_restricted' AS type").Where("consumption_restricted = 1")
+	restrictions := db.Table("(? UNION ALL ?) AS restrictions", decoy, spend)
 	var total int64
-	if err := db.Count(&total).Error; err != nil {
+	if err := restrictions.Count(&total).Error; err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	rows := []restriction{}
-	err := db.Select("id AS user_id, email, 'decoy_entry' AS type").Order("id DESC").
+	err := restrictions.Order("user_id DESC, type DESC").
 		Offset(int((current - 1) * size)).Limit(int(size)).Find(&rows).Error
 	adminRespond(c, gin.H{"data": rows, "total": total}, err)
 }

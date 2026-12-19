@@ -169,7 +169,7 @@ func testGuardAdminHTTP(t *testing.T, e *env) {
 		t.Errorf("应清理 1 条过期日志，实际 %d", cleaned.Deleted)
 	}
 
-	// 限制管理只看当前账号开关，多订阅不重复，其他类型的限制不计入。
+	// 同一账号的不同限制分别列出，多订阅不重复。
 	const restrictions = "/subscribe-guard/restrictions"
 	var restricted struct {
 		Data  []restriction
@@ -189,17 +189,33 @@ func testGuardAdminHTTP(t *testing.T, e *env) {
 	if err := e.svc.DB.Model(&model.User{}).Where("id IN ?", []int64{admin.ID, normal.ID}).Update("decoy_entry", 1).Error; err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []*model.User{normal, admin} {
+	if err := e.svc.DB.Model(normal).Update("consumption_restricted", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	wantRows := []restriction{
+		{UserID: other.ID, Email: other.Email, Type: "consumption_restricted"},
+		{UserID: normal.ID, Email: normal.Email, Type: "decoy_entry"},
+		{UserID: normal.ID, Email: normal.Email, Type: "consumption_restricted"},
+		{UserID: admin.ID, Email: admin.Email, Type: "decoy_entry"},
+	}
+	for i, want := range wantRows {
 		data(do("GET", fmt.Sprintf("%s?current=%d&page_size=1", restrictions, i+1), "", adminTok), &restricted)
-		if restricted.Total != 2 || len(restricted.Data) != 1 || restricted.Data[0] != (restriction{UserID: want.ID, Email: want.Email, Type: "decoy_entry"}) {
+		if restricted.Total != int64(len(wantRows)) || len(restricted.Data) != 1 || restricted.Data[0] != want {
 			t.Fatalf("限制管理分页错误: %+v", restricted)
 		}
+	}
+	if err := e.svc.DB.Model(normal).Update("consumption_restricted", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	data(do("GET", restrictions, "", adminTok), &restricted)
+	if restricted.Total != 3 || len(restricted.Data) != 3 || restricted.Data[1] != wantRows[1] {
+		t.Fatalf("解除消费限制后应保留下发假入口: %+v", restricted)
 	}
 	if err := e.svc.DB.Model(normal).Update("decoy_entry", 0).Error; err != nil {
 		t.Fatal(err)
 	}
 	data(do("GET", restrictions, "", adminTok), &restricted)
-	if restricted.Total != 1 || len(restricted.Data) != 1 || restricted.Data[0].UserID != admin.ID {
+	if restricted.Total != 2 || len(restricted.Data) != 2 || restricted.Data[0] != wantRows[0] || restricted.Data[1] != wantRows[3] {
 		t.Fatalf("解除限制后列表错误: %+v", restricted)
 	}
 	for _, query := range []string{"?current=0", "?page_size=101"} {
