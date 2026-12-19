@@ -57,14 +57,14 @@ const cols: Column[] = [
 const mib = 1024 * 1024
 function defaults() {
   return { id: 0, name: '', nodes: [] as (string | number)[], plans: [] as (string | number)[], scoped: false, daily: false, kick: false,
-    threshold: 1024 as number | null, speed: 10 as number | null, period: 7200 as number | null, duration: 3600 as number | null }
+    threshold: 1024 as number | null, speed: 10 as number | null, period: 120 as number | null, duration: 60 as number | null }
 }
 const form = ref(defaults())
 const editing = ref(false)
 const saving = ref(false)
 function edit(r?: Rule) {
   form.value = r ? { id: r.id, name: r.name, nodes: [...r.nodes], plans: [...(r.plan_ids || [])], scoped: !!r.plan_ids?.length,
-    daily: !!r.daily, kick: !!r.kick, period: r.period, duration: r.duration, threshold: r.threshold / mib, speed: r.speed } : defaults()
+    daily: !!r.daily, kick: !!r.kick, period: minutes(r.period), duration: minutes(r.duration), threshold: r.threshold / mib, speed: r.speed } : defaults()
   editing.value = true
 }
 async function save() {
@@ -72,9 +72,10 @@ async function save() {
   if (!f.name.trim() || !f.nodes.length) return message.error('请填写规则名称并选择节点')
   if (f.scoped && !f.plans.length) return message.error('请至少选择一个套餐')
   if (!f.speed || !f.threshold || f.threshold <= 0 || f.speed < 1 || !Number.isInteger(f.speed)) return message.error('请填写有效的流量阈值和限速值')
-  if (!f.daily && (!f.period || !f.duration || f.period < 60 || f.duration < 60)) return message.error('统计周期和限速时长至少为 60 秒')
+  if (!f.daily && (!f.period || !f.duration || f.period < 1 || f.duration < 1)) return message.error('统计周期和限速时长至少为 1 分钟')
   const data = { name: f.name.trim(), nodes: f.nodes, plan_ids: f.scoped ? f.plans : [], daily: Number(f.daily),
-    period: f.period, duration: f.duration, threshold: Math.round(f.threshold * mib), speed: f.speed, kick: Number(f.kick) }
+    period: Math.round((f.period ?? 0) * 60), duration: Math.round((f.duration ?? 0) * 60),
+    threshold: Math.round(f.threshold * mib), speed: f.speed, kick: Number(f.kick) }
   saving.value = true
   const ok = await run(() => f.id ? admin.put(base + '/' + f.id, data) : admin.post(base, data), '已保存')
   saving.value = false
@@ -88,8 +89,9 @@ async function toggle(r: Rule, enabled: boolean) {
 async function remove(r: Rule) {
   if (await confirm('确定删除「' + r.name + '」？这将解除该规则的限速，并删除其全部记录。', () => admin.del(base + '/' + r.id))) load()
 }
-function duration(n: number) {
-  return n % 3600 === 0 ? n / 3600 + ' 小时' : n % 60 === 0 ? n / 60 + ' 分钟' : n + ' 秒'
+// 接口以秒为单位，分钟保留三位小数可让旧规则保存时还原到原来的整秒。
+function minutes(seconds: number) {
+  return Number((seconds / 60).toFixed(3))
 }
 const selected = ref<Rule>()
 const tab = ref('active')
@@ -140,10 +142,10 @@ onMounted(() => {
         <template #cell-enabled="{ row }"><Switch :model-value="!!row.enabled" @update:model-value="(v: boolean) => toggle(row, v)" /></template>
         <template #cell-name="{ row }"><div class="max-w-52 truncate font-medium" :title="row.name">{{ row.name }}</div><span v-if="row.kick" class="text-xs text-muted-foreground">打断已有连接</span></template>
         <template #cell-scope="{ row }">{{ row.nodes.length }} 个节点 · {{ row.plan_ids?.length ? row.plan_ids.length + ' 个套餐' : '全部套餐' }}</template>
-        <template #cell-period="{ row }">{{ row.daily ? '按每日' : duration(row.period) }}</template>
+        <template #cell-period="{ row }">{{ row.daily ? '按每日' : minutes(row.period) + ' 分钟' }}</template>
         <template #cell-threshold="{ row }">{{ formatBytes(row.threshold) }}</template>
         <template #cell-speed="{ row }">{{ row.speed }} Mbps</template>
-        <template #cell-duration="{ row }">{{ row.daily ? '至次日零点' : duration(row.duration) }}</template>
+        <template #cell-duration="{ row }">{{ row.daily ? '至次日零点' : minutes(row.duration) + ' 分钟' }}</template>
         <template #cell-op="{ row }">
           <div class="flex justify-end">
             <Button variant="ghost" size="sm" @click="manage(row, 'active')">管理</Button>
@@ -193,11 +195,15 @@ onMounted(() => {
           <MultiSelect v-if="form.scoped" v-model="form.plans" :options="planOptions" placeholder="选择套餐" />
           <div class="flex items-center justify-between text-sm"><span>按每日统计</span><Switch v-model="form.daily" /></div>
           <p v-if="form.daily" class="-mt-2 text-xs text-muted-foreground">按面板时区从零点累计，达到阈值后限速至次日零点。</p>
-          <div v-else class="grid grid-cols-2 gap-3">
-            <FormItem label="统计周期" help="从首笔流量起算，最少 60 秒"><NumInput v-model="form.period" :min="60" suffix="秒" /></FormItem>
-            <FormItem label="限速时长" help="从触发时起算，最少 60 秒"><NumInput v-model="form.duration" :min="60" suffix="秒" /></FormItem>
+          <div v-else class="grid grid-cols-2 items-start gap-3">
+            <FormItem label="统计周期" help="从首笔流量起算，最少 1 分钟">
+              <NumInput v-model="form.period" :min="1" :step="Number.isInteger(form.period) ? 1 : 0.001" suffix="分钟" />
+            </FormItem>
+            <FormItem label="限速时长" help="从触发时起算，最少 1 分钟">
+              <NumInput v-model="form.duration" :min="1" :step="Number.isInteger(form.duration) ? 1 : 0.001" suffix="分钟" />
+            </FormItem>
           </div>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-2 items-start gap-3">
             <FormItem label="流量阈值" help="上传与下载按节点倍率折算"><NumInput v-model="form.threshold" :min="0.000001" :step="0.000001" suffix="MiB" /></FormItem>
             <FormItem label="限速值"><NumInput v-model="form.speed" :min="1" suffix="Mbps" /></FormItem>
           </div>
