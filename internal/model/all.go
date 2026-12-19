@@ -6,6 +6,7 @@ func All() []any {
 		&User{}, &Subscription{}, &InviteCode{}, &CommissionLog{},
 		&Order{}, &OrderAdjustment{}, &Plan{}, &Coupon{}, &Giftcard{}, &Payment{},
 		&Notice{}, &Knowledge{}, &Ticket{}, &TicketMessage{}, &Log{}, &MailLog{},
+		&DynamicSpeedRule{}, &DynamicSpeedRecord{},
 		&Stat{}, &StatServer{}, &StatUser{},
 		&ServerGroup{}, &ServerRoute{},
 		&ServerShadowsocks{}, &ServerVmess{}, &ServerVless{}, &ServerTrojan{},

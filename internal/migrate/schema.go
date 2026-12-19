@@ -418,6 +418,7 @@ func Schema() []Table {
 			def("remind_traffic", "tinyint", "1"),
 			def("banned", "tinyint", "0"),
 			def("bonus_traffic", "bigint", "0"),
+			def("dynamic_speed_since", "bigint", "0"),
 			def("traffic_reset_anchor_at", "bigint", "0"), def("traffic_reset_offset", "bigint", "0"),
 			def("traffic_reset_at", "bigint", "0"), def("traffic_reset_plan_id", "int", "0"), def("traffic_reset_method", "tinyint", "0"),
 		},
@@ -432,6 +433,16 @@ func Schema() []Table {
 			Columns: []Column{pk(), col("user_id", "int"), col("email", "varchar(128)"), col("subscription_id", "int"), col("subscription_name", "varchar(255)"), col("deduct_seconds", "bigint"), col("old_expired_at", "bigint"), col("new_expired_at", "bigint"), col("created_at", "bigint")},
 			Indexes: []Index{{Name: "idx_advance_email_id", Cols: []string{"email", "id"}, Ensure: true}},
 		},
+		table("v2_dynamic_speed_rule", []Column{
+			col("name", "varchar(100)"), col("enabled", "int"), col("nodes", "text"), null("plan_ids", "text"),
+			col("daily", "int"), col("period", "int"), col("threshold", "bigint"), col("speed", "int"),
+			col("duration", "int"), col("kick", "int"), col("since", "bigint"),
+		}),
+		table("v2_dynamic_speed_record", []Column{
+			col("rule_id", "int"), col("subscription_id", "int"), col("user_id", "int"), col("plan_id", "int"),
+			col("plan_since", "bigint"), null("slot", "int"), col("window_end", "bigint"), col("used", "bigint"), col("details", "longtext"),
+			col("speed", "int"), col("triggered_at", "bigint"), col("release_at", "bigint"), col("reason", "varchar(16)"),
+		}, unique("uniq_rule_slot", "rule_id", "subscription_id", "slot"), idx("idx_rule_release", "rule_id", "release_at"), idx("idx_release", "release_at")),
 		table("v2_settings", []Column{
 			col("name", "varchar(64)"),
 			null("value", "longtext"),

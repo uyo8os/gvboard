@@ -96,6 +96,9 @@ func (s *Service) open(ctx context.Context, orderID int64) error {
 		}
 
 		now := s.now()
+		if o.Period != PeriodReset && (o.Type == model.OrderTypeNew || sub.PlanID == nil || *sub.PlanID != plan.ID) {
+			sub.SpeedSince = now.UnixNano()
+		}
 		switch o.Period {
 		case PeriodOnetime:
 			sub.TrafficSchedule = model.TrafficSchedule{}
@@ -113,7 +116,7 @@ func (s *Service) open(ctx context.Context, orderID int64) error {
 		}
 		sub.SpeedLimit = plan.SpeedLimit
 
-		err = tx.Model(sub).Select("plan_id", "group_id", "transfer_enable", "u", "d", "bonus_traffic", "device_limit", "speed_limit", "expired_at", "traffic_reset_anchor_at", "traffic_reset_at", "traffic_reset_offset", "traffic_reset_method", "traffic_reset_plan_id").
+		err = tx.Model(sub).Select("plan_id", "group_id", "transfer_enable", "u", "d", "bonus_traffic", "device_limit", "speed_limit", "dynamic_speed_since", "expired_at", "traffic_reset_anchor_at", "traffic_reset_at", "traffic_reset_offset", "traffic_reset_method", "traffic_reset_plan_id").
 			Updates(sub).Error
 		if err != nil {
 			return err

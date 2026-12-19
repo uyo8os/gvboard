@@ -200,6 +200,7 @@
     "telegram.server_offline": "节点掉线通知\n———————————————\n节点名称：:name\n节点地址：:host",
     "telegram.reset_failed": ":time 用户流量重置失败：:error",
     "telegram.cancelled_paid": "⚠️ 已取消的订单收到付款\n———————————————\n订单号：:trade_no\n用户：:email\n金额：:amount 元\n支付方式：:payment\n支付方单号：:callback_no\n订单未做任何处理。请核实到账后在管理后台「订单管理」中对该订单补单。",
+    "telegram.dynamic_speed": "动态限速\n邮箱：:email\n订阅：#:sub\n规则：:rule\n计费流量：:used\n限速：:speed Mbps\n触发时间：:start\n解除时间：:end",
     "telegram.audit_alert": "⚠️ 审计规则告警\n———————————————\n用户：:email\n规则：:rule\n动作：:action\n访问目标：:target\n节点：:server\n同一订阅、规则当天不再重复告警，详情见管理后台「审计规则」的审计日志。",
     "telegram.audit_action_log": "记录",
     "telegram.audit_action_block": "阻断连接",

@@ -4,7 +4,7 @@ import { useRoute, useRouter, RouterLink } from 'vue-router'
 import {
   LayoutDashboardIcon, SettingsIcon, CreditCardIcon, PaletteIcon, PuzzleIcon, ServerIcon, UsersRoundIcon, RouteIcon,
   PackageIcon, ReceiptIcon, TicketPercentIcon, GiftIcon, UserIcon, MegaphoneIcon, MessageSquareIcon, HistoryIcon, BookOpenIcon,
-  ShieldIcon, ActivityIcon, ScrollTextIcon, LogOutIcon, MoonIcon, SunIcon, TagIcon, EyeIcon, HardDriveIcon,
+  ShieldIcon, ActivityIcon, ScrollTextIcon, LogOutIcon, MoonIcon, SunIcon, TagIcon, EyeIcon, HardDriveIcon, GaugeIcon,
   FerrisWheelIcon, WalletIcon, SearchIcon, SparklesIcon, ExternalLinkIcon, CheckIcon, RotateCcwIcon,
 } from '@lucide/vue'
 import {
@@ -36,6 +36,7 @@ const icons: Record<string, Component> = {
   '/routes': RouteIcon,
   '/audit': EyeIcon,
   '/machines': HardDriveIcon,
+  '/dynamic-speed': GaugeIcon,
   '/plans': PackageIcon,
   '/orders': ReceiptIcon,
   '/balance-logs': WalletIcon,

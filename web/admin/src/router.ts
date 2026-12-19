@@ -21,6 +21,7 @@ const pages: (RouteRecordRaw & { meta: { title: string; group: string; feature?:
   { path: '/routes', component: () => import('./views/Routes.vue'), meta: { title: '路由管理', group: '服务器' } },
   { path: '/audit', component: () => import('./views/Audit.vue'), meta: { title: '审计规则', group: '服务器' } },
   { path: '/machines', component: () => import('./views/Machines.vue'), meta: { title: '节点机', group: '服务器', feature: 'node_machine' } },
+  { path: '/dynamic-speed', component: () => import('./views/DynamicSpeed.vue'), meta: { title: '动态限速', group: '服务器' } },
   { path: '/plans', component: () => import('./views/Plans.vue'), meta: { title: '订阅管理', group: '财务' } },
   { path: '/orders', component: () => import('./views/Orders.vue'), meta: { title: '订单管理', group: '财务' } },
   { path: '/balance-logs', component: () => import('./views/BalanceLogs.vue'), meta: { title: '余额明细', group: '财务' } },

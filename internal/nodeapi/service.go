@@ -31,9 +31,10 @@ type Service struct {
 	// Queue 为空时流量统计同步写入（仅测试使用）。
 	Queue *queue.Queue
 	// Hooks 插件事件（流量上报），可为 nil。
-	Hooks hook.Hooks
-	Log   *zap.Logger
-	Now   func() time.Time
+	Hooks        hook.Hooks
+	Log          *zap.Logger
+	Now          func() time.Time
+	OnSpeedLimit func(context.Context, string, model.DynamicSpeedRecord)
 }
 
 func (s *Service) now() time.Time {
@@ -95,6 +96,7 @@ func (s *Service) MarkPush(ctx context.Context, typ string, id int64, online int
 
 // User 下发给节点的用户（订阅）。限速、设备数为空时不输出该字段（与原项目一致）。
 type User struct {
+	Kick        bool   `json:"kick,omitempty" msgpack:"kick,omitempty"`
 	ID          int64  `json:"id" msgpack:"id"`
 	UUID        string `json:"uuid" msgpack:"uuid"`
 	SpeedLimit  *int64 `json:"speed_limit,omitempty" msgpack:"speed_limit,omitempty"`

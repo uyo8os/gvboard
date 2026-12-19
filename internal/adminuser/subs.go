@@ -156,7 +156,11 @@ func (s *Service) UpdateSub(ctx context.Context, id int64, in SubInput) error {
 		if err != nil || len(values) == 0 {
 			return err
 		}
-		if in.PlanID.Set && !sameOptionalID(in.PlanID.Value, sub.PlanID) || in.ExpiredAt.Set && !sameOptionalID(in.ExpiredAt.Value, sub.ExpiredAt) {
+		changedPlan := in.PlanID.Set && !sameOptionalID(in.PlanID.Value, sub.PlanID)
+		if changedPlan {
+			values["dynamic_speed_since"] = s.now().UnixNano()
+		}
+		if changedPlan || in.ExpiredAt.Set && !sameOptionalID(in.ExpiredAt.Value, sub.ExpiredAt) {
 			maps.Copy(values, subscription.ScheduleValues(model.TrafficSchedule{}))
 		}
 		return tx.Model(sub).Updates(values).Error

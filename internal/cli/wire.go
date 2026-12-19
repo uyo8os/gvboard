@@ -81,6 +81,7 @@ func newServices(a *app.App) (*services, error) {
 		APIPrefix: a.Config.API.Prefix, Log: a.Log.Named("telegram"),
 	}
 	telegram.RegisterTask(a.Queue, sv.bot)
+	sv.nodeAPI.OnSpeedLimit = sv.bot.OnSpeedLimit
 	sv.pays.OnPaid = sv.bot.NotifyPaidUser
 	sv.orders.OnSettled = sv.bot.OnOrderSettled
 	sv.orders.OnOpened = sv.bot.OnOrderOpened
@@ -122,6 +123,7 @@ func (sv *services) close() {
 func (sv *services) jobs() []scheduler.Job {
 	return append([]scheduler.Job{
 		sv.nodeAPI.FlushJob(),
+		sv.nodeAPI.SpeedCleanupJob(),
 		sv.orders.CheckJob(),
 		sv.invites.CheckJob(),
 		sv.tickets.CheckJob(),

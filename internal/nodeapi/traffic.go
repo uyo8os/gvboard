@@ -106,6 +106,7 @@ func (s *Service) Record(ctx context.Context, typ string, srv node.Server, data 
 	if len(data) == 0 {
 		return nil
 	}
+	reportedAt := s.now().UnixNano()
 	r := rate(srv)
 	up, down := s.Cache.KeyOf(cache.KeyTrafficUpload, nil), s.Cache.KeyOf(cache.KeyTrafficDownload, nil)
 	_, err := s.Cache.TxPipelined(ctx, func(p redis.Pipeliner) error {
@@ -127,7 +128,7 @@ func (s *Service) Record(ctx context.Context, typ string, srv node.Server, data 
 		}
 		s.Hooks.Emit(ctx, hook.EventTrafficReported, ev)
 	}
-	task := statTask{ServerID: srv.Common().ID, ServerType: typ, Rate: r, RecordAt: s.today(), Data: data}
+	task := statTask{ReportedAt: reportedAt, NodeName: srv.Common().Name, Groups: srv.Common().GroupID, ServerID: srv.Common().ID, ServerType: typ, Rate: r, RecordAt: s.today(), Data: data}
 	if s.Queue == nil {
 		return s.Stat(ctx, task)
 	}
@@ -148,11 +149,14 @@ func (s *Service) today() int64 {
 const TaskStat = "stat_traffic"
 
 type statTask struct {
-	ServerID   int64   `json:"server_id"`
-	ServerType string  `json:"server_type"`
-	Rate       float64 `json:"rate"`
-	RecordAt   int64   `json:"record_at"`
-	Data       Traffic `json:"data"`
+	ReportedAt int64         `json:"reported_at"`
+	NodeName   string        `json:"node_name"`
+	Groups     model.IntList `json:"groups"`
+	ServerID   int64         `json:"server_id"`
+	ServerType string        `json:"server_type"`
+	Rate       float64       `json:"rate"`
+	RecordAt   int64         `json:"record_at"`
+	Data       Traffic       `json:"data"`
 }
 
 // RegisterTask 注册流量统计任务。
@@ -179,6 +183,12 @@ const (
 	statAttempts    = 5
 )
 
+type trafficOwner struct {
+	ID, UserID      int64
+	PlanID, GroupID *int64
+	SpeedSince      int64 `gorm:"column:dynamic_speed_since"`
+}
+
 // Stat 在一个事务中原子累加节点与用户的当日流量统计（决策 D38），失败时整体回滚，重试不会重复计数。
 // 统计的是未乘倍率的原始流量，用户统计按订阅与倍率分行。
 func (s *Service) Stat(ctx context.Context, t statTask) error {
@@ -194,26 +204,28 @@ func (s *Service) Stat(ctx context.Context, t statTask) error {
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	now := s.now().Unix()
-	return database.LockedTransaction(ctx, s.DB, statLock, statLockTimeout, statAttempts, func(tx *gorm.DB) error {
-		owners := make(map[int64]int64, len(ids))
+	var alerts []speedAlert
+	err := database.LockedTransaction(ctx, s.DB, statLock, statLockTimeout, statAttempts, func(tx *gorm.DB) error {
+		alerts = nil
+		owners := make(map[int64]trafficOwner, len(ids))
 		for i := 0; i < len(ids); i += 1000 {
-			var subs []model.Subscription
-			if err := tx.Select("id, user_id").Where("id IN ?", ids[i:min(i+1000, len(ids))]).Find(&subs).Error; err != nil {
+			var subs []trafficOwner
+			if err := tx.Model(&model.Subscription{}).Select("id, user_id, plan_id, group_id, dynamic_speed_since").Where("id IN ?", ids[i:min(i+1000, len(ids))]).Find(&subs).Error; err != nil {
 				return err
 			}
 			for _, sub := range subs {
-				owners[sub.ID] = sub.UserID
+				owners[sub.ID] = sub
 			}
 		}
 		rows := make([]model.StatUser, 0, len(owners))
 		for _, id := range ids {
-			uid, ok := owners[id]
+			owner, ok := owners[id]
 			if !ok {
 				continue
 			}
 			sub := id
 			rows = append(rows, model.StatUser{
-				UserID: uid, SubscriptionID: &sub, ServerRate: t.Rate, U: t.Data[id][0], D: t.Data[id][1],
+				UserID: owner.UserID, SubscriptionID: &sub, ServerRate: t.Rate, U: t.Data[id][0], D: t.Data[id][1],
 				RecordType: "d", RecordAt: t.RecordAt, CreatedAt: now, UpdatedAt: now,
 			})
 		}
@@ -230,8 +242,16 @@ func (s *Service) Stat(ctx context.Context, t statTask) error {
 		if err := tx.Clauses(addOnConflict(tx, "v2_stat_server", "server_id", "server_type", "record_at")).Create(&row).Error; err != nil {
 			return fmt.Errorf("写入节点流量统计失败: %w", err)
 		}
-		return nil
+		var speedErr error
+		alerts, speedErr = s.recordSpeed(tx, t, ids, owners)
+		return speedErr
 	})
+	if err == nil && s.OnSpeedLimit != nil {
+		for _, a := range alerts {
+			s.OnSpeedLimit(ctx, a.name, a.record)
+		}
+	}
+	return err
 }
 
 // addOnConflict 唯一键冲突时把 u、d 累加到已有行。

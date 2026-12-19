@@ -96,6 +96,7 @@ func ParseWhitelist(list []string) ([]netip.Prefix, error) {
 // 来源 IP 不在白名单、缺少或错误的 token、节点不存在时统一返回 404。
 // 用户端：GET {api}/user/traffic-log  本月流量明细，参数 subscription_id 可选。
 func (m *Module) Register(r *server.Router) {
+	m.registerSpeed(r)
 	r.NodeV1.Group("", m.guard).Any("/:class/:action", m.dispatch)
 	r.NodeV2.Group("", m.guard).Any("/config", m.v2Config)
 	r.API.Group("/user", m.Auth.RequireUser()).GET("/traffic-log", m.trafficLog)
@@ -244,10 +245,17 @@ func (m *Module) uniProxy(c *gin.Context, action string) {
 			fail(c, err)
 			return
 		}
-		users, err := m.Svc.Users(ctx, srv.Common().GroupID)
+		users, err := m.Svc.nodeUsers(ctx, typ, id, srv.Common().GroupID, true)
 		if err != nil {
 			fail(c, err)
 			return
+		}
+		// 连续两次触发的下发内容可能相同，一次性断连指令不能被 304 吞掉。
+		for _, u := range users {
+			if u.Kick {
+				c.Request.Header.Del("If-None-Match")
+				break
+			}
 		}
 		if strings.Contains(c.GetHeader("X-Response-Format"), "msgpack") {
 			sendMsgpack(c, users)
@@ -400,7 +408,7 @@ func (m *Module) legacyUsersReply(c *gin.Context, typ string, id int64, groups m
 		fail(c, err)
 		return
 	}
-	users, err := m.Svc.Users(ctx, groups)
+	users, err := m.Svc.nodeUsers(ctx, typ, id, groups, false)
 	if err != nil {
 		fail(c, err)
 		return

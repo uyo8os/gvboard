@@ -203,6 +203,7 @@
     "telegram.server_offline": "Node offline\n———————————————\nName: :name\nAddress: :host",
     "telegram.reset_failed": ":time Failed to reset user traffic: :error",
     "telegram.cancelled_paid": "⚠️ Payment received for a cancelled order\n———————————————\nOrder: :trade_no\nUser: :email\nAmount: :amount\nPayment method: :payment\nPayment reference: :callback_no\nThe order was not changed. Verify the payment, then restore the order in Orders of the admin panel.",
+    "telegram.dynamic_speed": "Dynamic speed limit\nEmail: :email\nSubscription: #:sub\nRule: :rule\nBillable traffic: :used\nLimit: :speed Mbps\nTriggered: :start\nRelease: :end",
     "telegram.audit_alert": "⚠️ Audit rule alert\n———————————————\nUser: :email\nRule: :rule\nAction: :action\nTarget: :target\nNode: :server\nNo further alerts today for the same subscription and rule. See the audit log under Audit rules in the admin panel.",
     "telegram.audit_action_log": "Logged",
     "telegram.audit_action_block": "Connection blocked",

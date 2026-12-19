@@ -164,6 +164,7 @@ func (s *Service) applyToSubscription(ctx context.Context, tx *gorm.DB, gc *mode
 			return 0, err
 		}
 		subscription.ApplyPlan(sub, plan)
+		values["dynamic_speed_since"] = s.now().UnixNano()
 		values["plan_id"], values["group_id"] = sub.PlanID, sub.GroupID
 		values["transfer_enable"], values["u"], values["d"], values["bonus_traffic"] = sub.TransferEnable, 0, 0, 0
 		values["device_limit"], values["speed_limit"] = sub.DeviceLimit, sub.SpeedLimit

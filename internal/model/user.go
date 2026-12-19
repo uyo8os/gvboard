@@ -69,6 +69,8 @@ type Subscription struct {
 	RemindExpire  int    `gorm:"column:remind_expire" json:"remind_expire"`
 	RemindTraffic int    `gorm:"column:remind_traffic" json:"remind_traffic"`
 	Banned        int    `gorm:"column:banned" json:"banned"`
+	// 新购或切换套餐的时间（纳秒），用于隔离变更前的动态限速及排队中的上报。
+	SpeedSince int64 `gorm:"column:dynamic_speed_since" json:"-"`
 	// BonusTraffic 本周期奖励流量（已计入 TransferEnable），流量重置时从 TransferEnable 中扣回（决策 D87）。
 	BonusTraffic int64 `gorm:"column:bonus_traffic" json:"bonus_traffic"`
 	CreatedAt    int64 `gorm:"column:created_at;autoCreateTime" json:"created_at"`

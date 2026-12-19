@@ -16,6 +16,7 @@ import (
 	"gvboard/internal/model"
 	"gvboard/internal/queue"
 	"gvboard/internal/ticket"
+	"gvboard/internal/util"
 )
 
 // TaskSendTelegram 发送 Telegram 消息任务（原项目 SendTelegramJob）。
@@ -187,6 +188,24 @@ func (s *Service) OnCancelledPaid(ctx context.Context, o *model.Order, paymentNa
 // OnAuditBan 开启告警的审计规则封禁账号后通知管理员（决策 D81、D92）。
 func (s *Service) OnAuditBan(ctx context.Context, b audit.BanInfo) {
 	s.notifyAudit(ctx, "telegram.audit_ban", b)
+}
+
+// OnSpeedLimit 仅在统计事务提交并首次触发限速后通知管理员。
+func (s *Service) OnSpeedLimit(ctx context.Context, name string, r model.DynamicSpeedRecord) {
+	if !s.Enabled() {
+		return
+	}
+	var u model.User
+	if err := s.DB.WithContext(ctx).Select("email").First(&u, r.UserID).Error; err != nil {
+		return
+	}
+	params := i18n.Params{
+		"email": esc(u.Email), "rule": esc(name), "sub": strconv.FormatInt(r.SubscriptionID, 10),
+		"speed": strconv.FormatInt(r.Speed, 10), "used": util.TrafficConvert(r.Used),
+		"start": time.Unix(r.TriggeredAt, 0).Format(time.DateTime),
+		"end":   time.Unix(r.ReleaseAt, 0).Format(time.DateTime),
+	}
+	s.NotifyAdmins(ctx, TopicAlert, false, func(locale string) string { return s.T(locale, "telegram.dynamic_speed", params) })
 }
 
 // OnAuditAlert 开启告警的审计规则命中后通知管理员（决策 D92）。
