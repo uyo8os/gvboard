@@ -103,11 +103,14 @@ const queueCols: Column[] = [
 // ---------- 定时任务 ----------
 const jobTitles: Record<string, string> = {
   traffic_update: '写入节点上报流量',
+  dynamic_speed_cleanup: '清理过期动态限速记录',
   check_order: '处理已支付订单 / 关闭超时订单',
   check_commission: '发放邀请佣金',
   check_ticket: '自动关闭超时工单',
   check_renewal: '自动续费',
+  telegram_paid_notify: '补发 Telegram 收款通知',
   statistics: '每日统计',
+  daily_report: '发送 Telegram 每日统计报告',
   reset_traffic: '流量重置',
   reset_traffic_personal: '订阅排期重置',
   reset_log: '清理过期记录',
