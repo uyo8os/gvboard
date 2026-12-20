@@ -9,7 +9,7 @@ import (
 
 // 稳定版发布时保留源码版本，只在构建时注入 BuildTime。
 var (
-	Version   = "v0.1.27"
+	Version   = "v0.1.28"
 	BuildTime = ""
 )
 
