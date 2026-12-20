@@ -143,6 +143,27 @@ func TestDecoyAccount(t *testing.T) {
 			fetch(sub.Token, false)
 			fetch(second.Token, false)
 			fetch(third.Token, false)
+			if err := svc.DB.Model(user).Update("subscription_excluded_nodes", model.StrList{"trojan:1"}).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, target := range []*model.Subscription{sub, third, independent} {
+				for _, flag := range []string{"clash", "app"} {
+					var resp *Response
+					var err error
+					if flag == "app" {
+						resp, err = svc.AppConfig(ctx, target)
+					} else {
+						resp, err = svc.Subscribe(ctx, target, Request{Flag: flag})
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					body := string(resp.Body)
+					if strings.Contains(body, "trojan.example.com") != (target == independent) || !strings.Contains(body, "ws.example.com") {
+						t.Fatalf("%s 未按账号、协议和节点 ID 排除节点", flag)
+					}
+				}
+			}
 		})
 	}
 }

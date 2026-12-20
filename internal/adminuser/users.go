@@ -356,6 +356,7 @@ type UpdateInput struct {
 	IsAdmin           *int                   `json:"is_admin"`
 	IsStaff           *int                   `json:"is_staff"`
 	DecoyEntry        *int                   `json:"decoy_entry"`
+	ClearExclusions   bool                   `json:"clear_node_exclusion"`
 	SpendRestricted   *int                   `json:"consumption_restricted"`
 	Remarks           httpx.Optional[string] `json:"remarks"`
 	SubscriptionLimit httpx.Optional[int64]  `json:"subscription_limit"`
@@ -433,6 +434,9 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, in UpdateInput)
 	}
 	if in.Remarks.Set {
 		values["remarks"] = in.Remarks.Value
+	}
+	if in.ClearExclusions {
+		values["subscription_excluded_nodes"] = nil
 	}
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		u, err := s.user(ctx, tx.Clauses(clause.Locking{Strength: "UPDATE"}), id)

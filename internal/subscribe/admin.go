@@ -209,7 +209,8 @@ func (m *Module) adminRestrictions(c *gin.Context) {
 	db := m.Svc.DB.WithContext(c.Request.Context())
 	decoy := db.Model(&model.User{}).Select("id AS user_id, email, 'decoy_entry' AS type").Where("decoy_entry = 1")
 	spend := db.Model(&model.User{}).Select("id AS user_id, email, 'consumption_restricted' AS type").Where("consumption_restricted = 1")
-	restrictions := db.Table("(? UNION ALL ?) AS restrictions", decoy, spend)
+	exclusions := db.Model(&model.User{}).Select("id AS user_id, email, 'node_exclusion' AS type").Where("subscription_excluded_nodes IS NOT NULL")
+	restrictions := db.Table("(? UNION ALL ? UNION ALL ?) AS restrictions", decoy, spend, exclusions)
 	var total int64
 	if err := restrictions.Count(&total).Error; err != nil {
 		httpx.Fail(c, err)

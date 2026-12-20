@@ -14,12 +14,12 @@ import (
 )
 
 func newMigrateCmd() *cobra.Command {
-	var status bool
+	var status, interactive bool
 	cmd := &cobra.Command{
 		Use:   "migrate",
 		Short: "创建或升级数据库结构，并把原项目数据迁移为多订阅结构（可重复执行）",
 		Long: `创建或升级数据库结构：
-  - 表不存在时创建（全新安装）；表已存在时只补充缺失的列与 Gvboard 所需索引，不修改原有列。
+  - 补建缺失的表、列和索引，按迁移步骤兼容原项目的表结构和数据。
   - 一次性迁移步骤（如把用户订阅复制到 v2_subscription）执行后会记录，重复执行不会重复迁移。
 接入原生产库前请务必先备份数据库，并停止原面板运行。`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -47,6 +47,13 @@ func newMigrateCmd() *cobra.Command {
 				return nil
 			}
 
+			if interactive {
+				m.ConfirmSettingsBackup = func(backup string) bool {
+					db := a.Config.Database
+					cmd.Printf("目标库 %s:%d/%s。%v。\n", db.Host, db.Port, db.Name, migrate.ErrForeignSettings)
+					return confirm(cmd, "确认已备份且旧面板已停用，将原表改名为 "+backup+"，新建设置表并继续迁移？", false)
+				}
+			}
 			rep, err := m.Run(ctx)
 			printMigrateReport(cmd, rep)
 			if err != nil {
@@ -67,6 +74,7 @@ func newMigrateCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&status, "status", false, "只显示待执行的迁移步骤，不做任何修改")
+	cmd.Flags().BoolVar(&interactive, "interactive", false, "遇到不兼容的 v2_settings 时询问是否改名保留")
 	return cmd
 }
 

@@ -172,6 +172,7 @@ func (s *Service) totp(ctx context.Context, token string) (string, error) {
 type deliveryPolicy struct {
 	available bool
 	decoy     bool
+	excluded  model.StrList
 }
 
 // 每次下发都用同一次查询读取账号封禁和假入口状态，所有订阅（包括新开的）共用当前设置。
@@ -180,14 +181,14 @@ func (s *Service) policy(ctx context.Context, sub *model.Subscription) (delivery
 		return deliveryPolicy{}, nil
 	}
 	var u model.User
-	err := s.DB.WithContext(ctx).Select("banned", "decoy_entry").Where("id = ?", sub.UserID).Take(&u).Error
+	err := s.DB.WithContext(ctx).Select("banned", "decoy_entry", "subscription_excluded_nodes").Where("id = ?", sub.UserID).Take(&u).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return deliveryPolicy{}, nil
 	}
 	if err != nil {
 		return deliveryPolicy{}, err
 	}
-	return deliveryPolicy{available: u.Banned == 0, decoy: u.DecoyEntry == 1}, nil
+	return deliveryPolicy{available: u.Banned == 0, decoy: u.DecoyEntry == 1, excluded: u.ExcludedNodes}, nil
 }
 
 // Request 订阅请求信息。
@@ -324,6 +325,20 @@ func (s *Service) serversFor(ctx context.Context, sub *model.Subscription, polic
 			UserID: sub.UserID, SubscriptionID: sub.ID, Client: client, Servers: servers,
 		})
 		servers = v.Servers
+	}
+	// fix 分支的节点排除按协议和 ID 生效，同编号的其它协议不受影响。
+	if len(policy.excluded) > 0 {
+		excluded := make(map[string]bool, len(policy.excluded))
+		for _, key := range policy.excluded {
+			excluded[key] = true
+		}
+		filtered := make([]*phpx.Arr, 0, len(servers))
+		for _, srv := range servers {
+			if !excluded[srv.Str("type")+":"+srv.Str("id")] {
+				filtered = append(filtered, srv)
+			}
+		}
+		servers = filtered
 	}
 	if policy.decoy {
 		servers = decoyServers(servers, s.decoyIP(sub.UserID))

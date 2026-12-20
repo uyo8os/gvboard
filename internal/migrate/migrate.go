@@ -34,6 +34,9 @@ type Migrator struct {
 	driver string
 	report *Report
 	steps  []Step
+
+	// 仅交互迁移时设置。未确认时，任何表结构变更前先中止。
+	ConfirmSettingsBackup func(backup string) bool
 }
 
 const migrationTable = "v2_gvb_migration"
@@ -158,6 +161,15 @@ func (m *Migrator) indexExists(db *gorm.DB, tableName, name string) (bool, error
 		err = db.Raw("SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND tablename = ? AND indexname = ?",
 			tableName, indexName(m.driver, tableName, name)).Scan(&n).Error
 	} else {
+		// V2Board fix 已有同列同序的 email_id，不再为同一查询重复建索引。
+		if tableName == "v2_traffic_advance_log" && name == "idx_advance_email_id" {
+			err = db.Raw(`SELECT COUNT(*) FROM (
+				SELECT index_name FROM information_schema.statistics
+				WHERE table_schema=DATABASE() AND table_name=? AND index_name IN (?, 'email_id')
+				GROUP BY index_name HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index)='email,id'
+			) AS matching`, tableName, name).Scan(&n).Error
+			return n > 0, err
+		}
 		err = db.Raw("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?",
 			tableName, name).Scan(&n).Error
 	}
@@ -233,11 +245,9 @@ func (m *Migrator) dropIndexIfExists(db *gorm.DB, tableName, name string) (bool,
 	return true, db.Exec(s).Error
 }
 
-// ErrForeignSettings 库中已有一张不是 Gvboard 创建的 v2_settings 表（Xboard 的同名表）。
-var ErrForeignSettings = errors.New("数据库中已有其它程序（Xboard）创建的 v2_settings 表")
+var ErrForeignSettings = errors.New("现有 v2_settings 含 group 或 type 列，与 Gvboard 的设置表不兼容")
 
-// checkForeignSettings Xboard 的 v2_settings 带 group / type 列，键名与取值格式都与 Gvboard 不同，
-// 直接复用会把其中的设置当作 Gvboard 设置读取。
+// 仅凭列名无法确定来源。避免把其它程序的键值当作 Gvboard 设置读取。
 func (m *Migrator) checkForeignSettings(db *gorm.DB) error {
 	ok, err := m.tableExists(db, "v2_settings")
 	if err != nil || !ok {
@@ -250,11 +260,30 @@ func (m *Migrator) checkForeignSettings(db *gorm.DB) error {
 	if !cols["group"] && !cols["type"] {
 		return nil
 	}
-	rename := "RENAME TABLE `v2_settings` TO `v2_settings_xboard_bak`"
-	if m.driver == config.DriverPostgres {
-		rename = `ALTER TABLE "v2_settings" RENAME TO "v2_settings_xboard_bak"`
+	const base = "v2_settings_xboard_bak"
+	backup := base
+	for i := 2; ; i++ {
+		taken, err := m.tableExists(db, backup)
+		if err != nil {
+			return err
+		}
+		if !taken {
+			break
+		}
+		backup = fmt.Sprintf("%s_%d", base, i)
 	}
-	return fmt.Errorf("%w（含 group / type 列）。Gvboard 不使用这张表，请先改名保留：\n  %s\n然后重新执行 gvboard migrate；原面板的设置请用 gvboard import-config 导入", ErrForeignSettings, rename)
+	rename := "RENAME TABLE " + m.q("v2_settings") + " TO " + m.q(backup)
+	if m.driver == config.DriverPostgres {
+		rename = `ALTER TABLE "v2_settings" RENAME TO ` + m.q(backup)
+	}
+	if m.ConfirmSettingsBackup == nil || !m.ConfirmSettingsBackup(backup) {
+		return fmt.Errorf("%w。请核对目标库，确认已备份后改名保留：\n  %s;\n然后重新执行 gvboard migrate；原站设置请用 gvboard import-config -f v2board.php 导入", ErrForeignSettings, rename)
+	}
+	if err := db.Exec(rename).Error; err != nil {
+		return fmt.Errorf("保留原设置表失败: %w", err)
+	}
+	m.report.Notices = append(m.report.Notices, "原 v2_settings 已改名保留为 "+backup+"，请从 v2board.php 导入原站设置")
+	return nil
 }
 
 // ErrDuplicateUUID 原用户表中存在重复 uuid，无法迁移为全局唯一的订阅 uuid。

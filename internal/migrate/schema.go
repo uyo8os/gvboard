@@ -376,6 +376,7 @@ func Schema() []Table {
 			null("last_login_at", "int"),
 			def("is_staff", "tinyint", "0"),
 			def("decoy_entry", "tinyint", "0"),
+			null("subscription_excluded_nodes", "longtext"),
 			def("consumption_restricted", "tinyint", "0"),
 			null("last_login_ip", "int"),
 			col("uuid", "varchar(36)"),

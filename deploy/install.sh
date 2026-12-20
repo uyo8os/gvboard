@@ -318,7 +318,7 @@ import_dump() {
   prepare_dump
   info "正在导入 $(du -h "$SQL_FILE" | cut -f1) 的备份到 $DB_NAME，数据量大时需要几分钟……"
   db_exec --default-character-set=utf8mb4 "$DB_NAME" <"$SQL_FILE" || die "导入失败，请检查备份文件"
-  rm -f "$SQL_FILE"
+  # 原始 .sql 也要保留，解压出的临时文件由 cleanup 清理。
   ok "数据库导入完成"
 }
 
@@ -357,8 +357,13 @@ EOF
 
   step "升级表结构"
   gvb migrate --status || true
-  confirm "执行以上迁移步骤？（只新增表和列，不修改原数据）" y || exit 1
-  gvb migrate
+  confirm "已核对目标库并备份，执行以上迁移步骤？" y || exit 1
+  # 允许使用尚不支持交互式迁移的旧版本程序。
+  if gvb migrate --help | grep -q -- '--interactive'; then
+    gvb migrate --interactive <"$TTY"
+  else
+    gvb migrate
+  fi
 
   step "导入原站设置"
   gvb import-config -f "$SRC_DIR/v2board.php" --dry-run || true

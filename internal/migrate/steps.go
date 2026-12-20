@@ -55,6 +55,11 @@ func Steps() []Step {
 			Description: "删除 v2_stat_user 的 server_rate 单列索引（查询用不上，只增加流量统计的写入开销）",
 			Run:         stepDropStatUserServerRate,
 		},
+		{
+			ID:          "2026122001_v2board_fix",
+			Description: "兼容 V2Board fix 分支的邮箱、流量周期、账号限制与动态限速",
+			Run:         stepV2BoardFix,
+		},
 	}
 }
 

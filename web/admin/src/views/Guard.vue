@@ -286,6 +286,11 @@ const invalidChart = computed(() => {
 
 // ---------- 限制管理 ----------
 const restrictionTypes = {
+  node_exclusion: {
+    label: '节点排除',
+    effect: '该账号的所有订阅下次拉取时将恢复原站排除的节点，仍受套餐权限限制。',
+    update: { clear_node_exclusion: true },
+  },
   decoy_entry: {
     label: '下发假入口',
     effect: '该账号的所有可用订阅下次拉取时将恢复真实入口。',

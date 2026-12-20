@@ -287,6 +287,17 @@ func TestDetailUpdateInviter(t *testing.T) {
 			got.Remarks == nil || *got.Remarks != "备注" || got.PasswordAlgo != nil || !util.VerifyPassword("", "", "newpass123", got.Password) {
 			t.Fatalf("修改结果错误：%+v", got)
 		}
+		if err := e.DB.Model(u).Update("subscription_excluded_nodes", model.StrList{"v2node:3"}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Update(ctx, admin.ID, u.ID, UpdateInput{ClearExclusions: true}); err != nil {
+			t.Fatal(err)
+		}
+		var cleared model.User
+		e.reload(t, &cleared, u.ID)
+		if cleared.ExcludedNodes != nil || cleared.SpendRestricted != 1 {
+			t.Fatal("解除节点排除不应改变其它限制")
+		}
 		cases := []struct {
 			in   UpdateInput
 			want *httpx.Error

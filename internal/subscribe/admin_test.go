@@ -218,6 +218,13 @@ func testGuardAdminHTTP(t *testing.T, e *env) {
 	if restricted.Total != 2 || len(restricted.Data) != 2 || restricted.Data[0] != wantRows[0] || restricted.Data[1] != wantRows[3] {
 		t.Fatalf("解除限制后列表错误: %+v", restricted)
 	}
+	if err := e.svc.DB.Model(normal).Update("subscription_excluded_nodes", model.StrList{"vmess:1"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	data(do("GET", restrictions, "", adminTok), &restricted)
+	if restricted.Total != 3 || restricted.Data[1].Type != "node_exclusion" || restricted.Data[1].UserID != normal.ID {
+		t.Fatalf("节点排除应单独列出: %+v", restricted)
+	}
 	for _, query := range []string{"?current=0", "?page_size=101"} {
 		if w := do("GET", restrictions+query, "", adminTok); w.Code != http.StatusUnprocessableEntity {
 			t.Errorf("限制管理分页参数 %s 应返回 422，实际 %d", query, w.Code)
