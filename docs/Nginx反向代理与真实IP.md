@@ -60,7 +60,9 @@ location / {
 | 用户或节点 | 不加 RealIP 三行 | 直接使用连接 IP |
 | 同机 Nginx 或 GenEncMW | `127.0.0.1` | `X-Real-IP` |
 | 异机 Nginx 或 GenEncMW | 当前服务器实际看到的上一跳来源 IP | `X-Real-IP` |
-| CDN | 厂商公布的全部可信回源网段 | 厂商提供的用户 IP 头，例如 [Cloudflare 的 `CF-Connecting-IP`](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip) |
+| CDN | 厂商公布的全部可信回源网段，每段一行 | 厂商提供的用户 IP 头，例如 [Cloudflare 的 `CF-Connecting-IP`](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip) |
+
+[第 03 篇](nginx/03-CDN和单台异机.md)和[第 06 篇](nginx/06-CDN和GenEncMW.md)都列出了 Cloudflare 的 IPv4 和 IPv6 回源网段。按这两篇配置时，只在直接接收 Cloudflare 请求的 Nginx 填写这些网段，Gvboard 后台无需重复填写。
 
 示例只读取单个 IP，统一用 [`real_ip_recursive off;`](https://nginx.org/en/docs/http/ngx_http_realip_module.html)。不要信任 `0.0.0.0/0` 或 `::/0`。`set_real_ip_from` 只决定信任谁提供的 IP，访问限制要在防火墙另设。
 

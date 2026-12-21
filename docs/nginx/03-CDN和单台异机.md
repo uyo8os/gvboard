@@ -8,14 +8,40 @@
 
 合并到现有入口 `server`，保留原来的 `listen` 和 `server_name`。已有 `location /` 时，直接修改其中的转发配置。
 
-以 Cloudflare 为例。将下面两个示例网段换成[全部实际回源网段](https://www.cloudflare.com/ips/)，每段一行。只允许可信的 CDN 回源，保留用户域名。换用其他 CDN 时，核对厂商提供的用户 IP 和协议头。
+**使用 Cloudflare 时，下面的 15 个 IPv4 网段和 7 个 IPv6 网段只填在异机入口。** 每个网段写一行 `set_real_ip_from`，`real_ip_header` 和 `real_ip_recursive` 各写一次。部署时对照 [Cloudflare 官方列表](https://www.cloudflare.com/ips/)核对更新。
+
+在防火墙限制该入口只接受可信的 CDN 回源，并让 CDN 保留用户访问的域名。换用其他 CDN 时，替换全部网段，并核对厂商提供的用户 IP 头和协议头。
 
 **这台 Nginx 的上一跳是 CDN。** 与[用户直连的原版配置](../../deploy/nginx/embedded.conf)相比，`X-Forwarded-For` 只传从 `CF-Connecting-IP` 还原的用户 IP，避免重复追加。`X-Forwarded-Proto` 沿用 [Cloudflare 记录的访客协议](https://developers.cloudflare.com/fundamentals/reference/http-headers/#x-forwarded-proto)，因为 `$scheme` 只能看到 CDN 的回源协议。后面的 Nginx 也沿用这两行。
 
 ```nginx
 server {
-    set_real_ip_from 192.0.2.0/24;
-    set_real_ip_from 2001:db8:100::/48;
+    # Cloudflare IPv4
+    set_real_ip_from 173.245.48.0/20;
+    set_real_ip_from 103.21.244.0/22;
+    set_real_ip_from 103.22.200.0/22;
+    set_real_ip_from 103.31.4.0/22;
+    set_real_ip_from 141.101.64.0/18;
+    set_real_ip_from 108.162.192.0/18;
+    set_real_ip_from 190.93.240.0/20;
+    set_real_ip_from 188.114.96.0/20;
+    set_real_ip_from 197.234.240.0/22;
+    set_real_ip_from 198.41.128.0/17;
+    set_real_ip_from 162.158.0.0/15;
+    set_real_ip_from 104.16.0.0/13;
+    set_real_ip_from 104.24.0.0/14;
+    set_real_ip_from 172.64.0.0/13;
+    set_real_ip_from 131.0.72.0/22;
+
+    # Cloudflare IPv6
+    set_real_ip_from 2400:cb00::/32;
+    set_real_ip_from 2606:4700::/32;
+    set_real_ip_from 2803:f800::/32;
+    set_real_ip_from 2405:b500::/32;
+    set_real_ip_from 2405:8100::/32;
+    set_real_ip_from 2a06:98c0::/29;
+    set_real_ip_from 2c0f:f248::/32;
+
     real_ip_header CF-Connecting-IP;
     real_ip_recursive off;
 
